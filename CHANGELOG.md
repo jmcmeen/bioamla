@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-11-29
+
 ### Added
 
 - `bioamla.datasets.is_generated_card()` and `CARD_MARKER` tell a dataset card bioamla wrote
@@ -1396,7 +1398,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/jmcmeen/bioamla/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/jmcmeen/bioamla/compare/v0.5.2...v0.5.3
 [0.5.0]: https://github.com/jmcmeen/bioamla/compare/v0.4.5...v0.5.0
 [0.4.5]: https://github.com/jmcmeen/bioamla/compare/v0.4.4...v0.4.5
