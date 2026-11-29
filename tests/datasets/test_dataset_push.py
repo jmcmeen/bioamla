@@ -1,5 +1,8 @@
 """Tests for the dataset card builder, write_dataset_card, and `catalogs hf push-dataset`."""
 
+import sys
+
+import pytest
 from click.testing import CliRunner
 
 import bioamla.catalogs.huggingface as hf
@@ -167,16 +170,22 @@ class TestPushDatasetCli:
         assert not check_dataset_push(d, "me/frogs", card=False).refused
         assert (d / "README.md").read_text() == "# Frogs\n"
 
-    def test_the_remedy_names_unredacted_publish_when_redacting(self, tmp_path):
+    def test_a_redacted_push_also_names_the_files_no_card_would_refuse(self, tmp_path):
         d = _write_dataset(tmp_path)
         (d / "README.md").write_text("# Frogs\n")
+        (d / "notes.txt").write_text("Site at 35.1234, -82.5678\n")
         plan = check_dataset_push(d, "me/frogs", coordinates="round")
-        assert plan.refused and "--no-card --unredacted publish" in plan.reason
+        assert plan.refused and "--no-card" in plan.reason
+        assert "notes.txt" in plan.reason and "README.md" in plan.reason
         assert not plan.card  # the rest is planned as the --no-card push it points to
+        assert sorted(plan.unvouched) == ["README.md", "notes.txt"]
+        skip = check_dataset_push(d, "me/frogs", coordinates="round", unredacted="skip")
+        assert skip.refused and "notes.txt" not in skip.reason
         assert not check_dataset_push(
-            d, "me/frogs", card=False, coordinates="round", unredacted="publish"
+            d, "me/frogs", card=False, coordinates="round", unredacted="skip"
         ).refused
 
+    @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
     def test_a_readme_that_is_not_a_regular_file_stops_the_push(self, tmp_path):
         d = _write_dataset(tmp_path)
         (d / "README.md").mkdir()
@@ -185,6 +194,10 @@ class TestPushDatasetCli:
         (d / "README.md").symlink_to(tmp_path / "elsewhere.md")  # dangling
         assert "isn't a regular file" in check_dataset_push(d, "me/frogs").reason
         assert not (tmp_path / "elsewhere.md").exists()
+        (d / "README.md").unlink()
+        (tmp_path / "elsewhere.md").write_text("# Outside the dataset\n")
+        (d / "README.md").symlink_to(tmp_path / "elsewhere.md")
+        assert "isn't a regular file" in check_dataset_push(d, "me/frogs").reason
 
     def test_dry_run_reports_the_hand_written_readme(self, tmp_path):
         d = _write_dataset(tmp_path)
