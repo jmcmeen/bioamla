@@ -497,6 +497,29 @@ def _extract_audio(cell: Any) -> tuple[Any, int, str | None]:
     raise InvalidInputError(f"Unrecognized audio cell type: {type(cell).__name__}")
 
 
+def _check_single_label(feature: Any, label_col: str) -> None:
+    """Refuse a label column that doesn't hold one label per row (e.g. a list)."""
+    hf_datasets = import_extra("datasets", "ml")
+    if not isinstance(feature, (hf_datasets.ClassLabel, hf_datasets.Value)):
+        kind = type(feature).__name__
+        raise InvalidInputError(
+            f"Label column {label_col!r} holds a {kind} per row, not one label "
+            "(a multi-label dataset?); pulling needs one label per row, and multi-label "
+            "datasets aren't supported yet. Pick another column with label_column"
+        )
+
+
+def _is_missing_label(value: Any, feature: Any) -> bool:
+    """A null or empty label, or ClassLabel's -1 (no label)."""
+    ClassLabel = import_extra("datasets", "ml").ClassLabel
+
+    if value is None:
+        return True
+    if isinstance(feature, ClassLabel) and isinstance(value, int):
+        return value < 0
+    return isinstance(value, str) and not value.strip()
+
+
 def _label_to_str(value: Any, feature: Any) -> str:
     """Render a label cell as a folder-safe string (decoding ClassLabel ints)."""
     ClassLabel = import_extra("datasets", "ml").ClassLabel
@@ -543,9 +566,13 @@ def pull_dataset(
     Returns:
         A :class:`~bioamla.catalogs._models.PullResult`.
 
+    Rows with no label (null, empty, or ClassLabel's ``-1``) are left out, counted in
+    the result's ``skipped_unlabeled`` and logged as a warning.
+
     Raises:
-        InvalidInputError: On bad ``layout`` or a dataset with no usable
-            audio/label column.
+        InvalidInputError: On bad ``layout``, a dataset with no usable audio/label
+            column, a label column that holds more than one label per row (lists,
+            for multi-label datasets), or one where no row has a label.
         CatalogError: On download/materialization failure.
     """
     if layout not in ("both", "audiofolder", "flat"):
@@ -573,16 +600,32 @@ def pull_dataset(
 
     rows: list[dict[str, Any]] = []
     split_counts: dict[str, int] = {}
+    skipped: dict[str, int] = {}
     try:
         for split_name, ds in splits.items():
             audio_col = _detect_audio_column(ds.features, audio_column)
             label_col = _detect_label_column(ds.features, label_column)
             label_feature = ds.features[label_col]
+            _check_single_label(label_feature, label_col)
+            # Rows with no label are left out (and counted) before any audio is decoded.
+            keep = [
+                i
+                for i, value in enumerate(ds[label_col])
+                if not _is_missing_label(value, label_feature)
+            ]
+            missing = len(ds) - len(keep)
+            if missing:
+                skipped[split_name] = missing
+                logger.warning(
+                    f"{repo_id} [{split_name}]: skipping {missing} of {len(ds)} rows "
+                    f"with no label in {label_col!r}"
+                )
+                ds = ds.select(keep)
             if sample_rate is not None:
                 ds = ds.cast_column(audio_col, Audio(sampling_rate=sample_rate))
 
             written = 0
-            for idx, example in enumerate(ds):
+            for idx, example in zip(keep, ds, strict=True):
                 array, sr, path = _extract_audio(example[audio_col])
                 label = _label_to_str(example[label_col], label_feature)
                 stem = Path(path).stem if path else f"{idx:06d}"
@@ -599,6 +642,13 @@ def pull_dataset(
         raise
     except Exception as e:
         raise CatalogError(f"Failed to materialize dataset {repo_id!r}: {e}") from e
+
+    if not rows and skipped:
+        raise InvalidInputError(
+            f"No row of {repo_id!r} has a label in {label_col!r} "
+            f"({sum(skipped.values())} without one), so there is nothing to pull; "
+            "pick another column with label_column"
+        )
 
     label_map = create_label_map([r["label"] for r in rows if r["label"]])
     for row in rows:
@@ -620,6 +670,7 @@ def pull_dataset(
         labels=sorted(label_map, key=lambda label_value: label_map[label_value]),
         splits=split_counts,
         metadata_file=metadata_file,
+        skipped_unlabeled=skipped,
     )
 
 

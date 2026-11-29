@@ -156,6 +156,76 @@ class TestPullDataset:
             hf.pull_dataset("user/ds", str(tmp_path / "out"), split="train")
 
 
+def _unlabeled_dataset(labels, feature):
+    import numpy as np
+
+    from datasets import Audio, Dataset, Features
+
+    clip = {"array": np.zeros(1600, dtype=np.float32), "sampling_rate": 16000}
+    return Dataset.from_dict(
+        {"audio": [dict(clip, path=f"{i}.wav") for i in range(len(labels))], "code": labels},
+        features=Features({"audio": Audio(sampling_rate=16000), "code": feature}),
+    )
+
+
+@pytest.mark.usefixtures("requires_torchcodec")
+class TestPullDatasetLabels:
+    def _pull(self, ds, tmp_path, monkeypatch, **kwargs):
+        import datasets as hfds
+
+        monkeypatch.setattr(hfds, "load_dataset", lambda *a, **k: ds)
+        return hf.pull_dataset(
+            "user/ds", str(tmp_path / "out"), split="test", label_column="code", **kwargs
+        )
+
+    def test_rows_with_no_label_are_skipped_and_counted(self, tmp_path, monkeypatch) -> None:
+        import csv
+
+        from datasets import ClassLabel
+
+        ds = _unlabeled_dataset([0, None, 1, -1], ClassLabel(names=["wren", "jay"]))
+        result = self._pull(ds, tmp_path, monkeypatch)
+        assert result.files_written == 2
+        assert result.labels == ["jay", "wren"]
+        assert result.skipped_unlabeled == {"test": 2}
+        assert not (tmp_path / "out" / "None").exists()
+        with open(result.metadata_file, newline="") as f:
+            names = sorted(r["file_name"] for r in csv.DictReader(f))
+        # file names keep the source row index
+        assert names == ["jay/000002_000002.wav", "wren/000000_000000.wav"]
+
+    def test_empty_string_labels_are_skipped(self, tmp_path, monkeypatch) -> None:
+        from datasets import Value
+
+        ds = _unlabeled_dataset(["wren", "", "  ", None], Value("string"))
+        result = self._pull(ds, tmp_path, monkeypatch)
+        assert result.files_written == 1
+        assert result.skipped_unlabeled == {"test": 3}
+
+    def test_a_split_with_no_labels_at_all_is_refused(self, tmp_path, monkeypatch) -> None:
+        from datasets import ClassLabel
+
+        ds = _unlabeled_dataset([None, None], ClassLabel(names=["wren"]))
+        with pytest.raises(InvalidInputError, match="nothing to pull"):
+            self._pull(ds, tmp_path, monkeypatch)
+        assert not list((tmp_path / "out").rglob("*.wav"))
+
+    def test_a_list_valued_label_column_is_refused(self, tmp_path, monkeypatch) -> None:
+        from datasets import ClassLabel, List
+
+        ds = _unlabeled_dataset([[0], [], [0, 1]], List(ClassLabel(names=["wren", "jay"])))
+        with pytest.raises(InvalidInputError, match="multi-label"):
+            self._pull(ds, tmp_path, monkeypatch)
+        assert not list((tmp_path / "out").rglob("*.wav"))
+
+    def test_a_fully_labeled_pull_reports_no_skips(self, tmp_path, monkeypatch) -> None:
+        from datasets import Value
+
+        result = self._pull(_unlabeled_dataset(["wren", "jay"], Value("string")), tmp_path,
+                            monkeypatch)  # fmt: skip
+        assert result.skipped_unlabeled == {}
+
+
 class _FakeRepo:
     def __init__(self, repo_id, repo_type, size):
         self.repo_id = repo_id

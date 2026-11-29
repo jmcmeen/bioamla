@@ -521,6 +521,8 @@ class PullResult(ToDictMixin):
     labels: list[str]
     splits: dict[str, int]
     metadata_file: str | None
+    skipped_unlabeled: dict[str, int] = field(default_factory=dict)
+    """Rows left out per split because they had no label."""
 
 
 @dataclass

@@ -443,7 +443,7 @@ def hf_pull_dataset(
     Materializes REPO_ID (e.g. ``ashraq/esc50``) under DEST as label subdirs and
     a ``metadata.csv``, ready for ``dataset partition`` / ``models ast train``.
     """
-    from bioamla.cli.console import echo, print_kv, print_success
+    from bioamla.cli.console import echo, print_kv, print_success, print_warning
     from bioamla.cli.operations import run_operation
     from bioamla.cli.output import emit_result
 
@@ -466,6 +466,9 @@ def hf_pull_dataset(
     print_success(
         f"Wrote {result.files_written} clips across {len(result.labels)} labels to {result.dest}"
     )
+    if result.skipped_unlabeled:
+        per_split = ", ".join(f"{n} in {name}" for name, n in result.skipped_unlabeled.items())
+        print_warning(f"Skipped rows with no label: {per_split}")
     if result.metadata_file:
         print_kv("Metadata", result.metadata_file)
 
