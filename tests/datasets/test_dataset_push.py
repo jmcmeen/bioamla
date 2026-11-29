@@ -182,11 +182,7 @@ class TestPushDatasetCli:
         assert "Either way" in plan.reason
         skip = check_dataset_push(d, "me/frogs", coordinates="round", unredacted="skip")
         assert skip.refused and "notes.txt" not in skip.reason
-        # --no-card with skip would leave the README out (and delete the Hub's copy)
-        assert "--no-card --unredacted publish" in skip.reason
-        assert "deleted" in skip.reason
-        keep = check_dataset_push(d, "me/frogs")
-        assert "Use --no-card to upload it as it is" in keep.reason
+        assert "--unredacted publish" not in skip.reason  # never advised past redaction
         assert not check_dataset_push(
             d, "me/frogs", card=False, coordinates="round", unredacted="skip"
         ).refused

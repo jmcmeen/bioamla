@@ -14,9 +14,9 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - `catalogs hf push-dataset` no longer overwrites a hand-written `README.md` with the generated
-  dataset card. The push stops before anything is written or uploaded and says how to push the
-  README as it is (`--no-card`, plus `--unredacted publish` when coordinates are redacted), or to
-  move it away to have a card generated; `--dry-run` reports the same. A card bioamla wrote
+  dataset card. The push stops before anything is written or uploaded and points at `--no-card`
+  (push without a card) or moving the README away to have a card generated; `--dry-run` reports
+  the same. A card bioamla wrote
   earlier is still regenerated, and a `README.md` that is a directory or a symlink also stops
   the push (#371).
 

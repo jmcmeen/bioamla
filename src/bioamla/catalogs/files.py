@@ -433,10 +433,7 @@ def check_dataset_push(
     readme = Path(path) / "README.md"
     if card_due and (readme.is_symlink() or readme.exists()):
         if readme.is_symlink() or not readme.is_file():
-            reason = (
-                f"{readme} isn't a regular file, so no dataset card can be written to it. "
-                "Use --no-card, or remove it to have a card generated"
-            )
+            reason = f"{readme} isn't a regular file, so no dataset card can be written to it"
         elif not is_generated_card(readme):
             reason = (
                 f"{readme} wasn't written by bioamla, and the generated dataset card would "
@@ -444,23 +441,12 @@ def check_dataset_push(
             )
         if reason is not None:
             card_due = False  # the push stops here: plan the rest as if --no-card
+            reason += (
+                ". Use --no-card to push without a card (--dry-run --no-card shows what "
+                "that push would do with it), or move it away to have a card generated"
+            )
     files = hf._unvouched_files(path, coordinates, unredacted, coordinate_decimals, card=card_due)
     redacted = files_to_redact(path, card=card_due) if coordinates != "keep" else []
-    if reason is not None and readme.is_file() and not readme.is_symlink():
-        if "README.md" in files and unredacted == "skip":
-            # --no-card would leave it out, and the push deletes what it leaves out
-            # from the Hub repo: say so rather than promise it is kept.
-            reason += (
-                ". Use --no-card --unredacted publish to upload it as it is (with "
-                "--unredacted skip it is left out, and a README.md already on the Hub is "
-                "deleted), or move it away to have a card generated"
-            )
-        elif "README.md" in files:
-            reason += ". Use --no-card, or move it away to have a card generated"
-        else:
-            reason += (
-                ". Use --no-card to upload it as it is, or move it away to have a card generated"
-            )
     if files and unredacted == "refuse":
         # Said either way, so following the README advice can't publish these unawares.
         refusal = hf._unvouched_refusal(files, coordinates)
