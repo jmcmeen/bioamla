@@ -202,11 +202,26 @@ class TestPullDatasetLabels:
         assert result.files_written == 1
         assert result.skipped_unlabeled == {"test": 3}
 
+    def test_nan_labels_are_skipped(self, tmp_path, monkeypatch) -> None:
+        from datasets import Value
+
+        ds = _unlabeled_dataset([1.0, float("nan")], Value("float32"))
+        result = self._pull(ds, tmp_path, monkeypatch)
+        assert result.labels == ["1.0"]
+        assert result.skipped_unlabeled == {"test": 1}
+
+    def test_minus_one_is_a_label_in_a_plain_integer_column(self, tmp_path, monkeypatch) -> None:
+        from datasets import Value
+
+        result = self._pull(_unlabeled_dataset([-1, 2], Value("int64")), tmp_path, monkeypatch)
+        assert sorted(result.labels) == ["-1", "2"]
+        assert result.skipped_unlabeled == {}
+
     def test_a_split_with_no_labels_at_all_is_refused(self, tmp_path, monkeypatch) -> None:
         from datasets import ClassLabel
 
         ds = _unlabeled_dataset([None, None], ClassLabel(names=["wren"]))
-        with pytest.raises(InvalidInputError, match="nothing to pull"):
+        with pytest.raises(InvalidInputError, match="'code'.*nothing to pull"):
             self._pull(ds, tmp_path, monkeypatch)
         assert not list((tmp_path / "out").rglob("*.wav"))
 

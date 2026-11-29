@@ -12,6 +12,7 @@ missing path or unusable dataset raises :class:`~bioamla.exceptions.InvalidInput
 """
 
 import logging
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -510,10 +511,13 @@ def _check_single_label(feature: Any, label_col: str) -> None:
 
 
 def _is_missing_label(value: Any, feature: Any) -> bool:
-    """A null or empty label, or ClassLabel's -1 (no label)."""
+    """A null, NaN or empty label, or ClassLabel's -1 (no label).
+
+    A -1 in a plain integer column is kept: only ``ClassLabel`` defines it as missing.
+    """
     ClassLabel = import_extra("datasets", "ml").ClassLabel
 
-    if value is None:
+    if value is None or (isinstance(value, float) and math.isnan(value)):
         return True
     if isinstance(feature, ClassLabel) and isinstance(value, int):
         return value < 0
@@ -566,7 +570,8 @@ def pull_dataset(
     Returns:
         A :class:`~bioamla.catalogs._models.PullResult`.
 
-    Rows with no label (null, empty, or ClassLabel's ``-1``) are left out, counted in
+    Rows with no label (null, NaN, empty, or ClassLabel's ``-1``; a ``-1`` in a plain
+    integer column is a label) are left out, counted in
     the result's ``skipped_unlabeled`` and logged as a warning.
 
     Raises:
@@ -601,6 +606,7 @@ def pull_dataset(
     rows: list[dict[str, Any]] = []
     split_counts: dict[str, int] = {}
     skipped: dict[str, int] = {}
+    skipped_columns: set[str] = set()
     try:
         for split_name, ds in splits.items():
             audio_col = _detect_audio_column(ds.features, audio_column)
@@ -616,6 +622,7 @@ def pull_dataset(
             missing = len(ds) - len(keep)
             if missing:
                 skipped[split_name] = missing
+                skipped_columns.add(label_col)
                 logger.warning(
                     f"{repo_id} [{split_name}]: skipping {missing} of {len(ds)} rows "
                     f"with no label in {label_col!r}"
@@ -644,8 +651,9 @@ def pull_dataset(
         raise CatalogError(f"Failed to materialize dataset {repo_id!r}: {e}") from e
 
     if not rows and skipped:
+        columns = ", ".join(sorted({repr(c) for c in skipped_columns}))
         raise InvalidInputError(
-            f"No row of {repo_id!r} has a label in {label_col!r} "
+            f"No row of {repo_id!r} has a label in {columns} "
             f"({sum(skipped.values())} without one), so there is nothing to pull; "
             "pick another column with label_column"
         )
