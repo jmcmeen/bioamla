@@ -167,6 +167,25 @@ class TestPushDatasetCli:
         assert not check_dataset_push(d, "me/frogs", card=False).refused
         assert (d / "README.md").read_text() == "# Frogs\n"
 
+    def test_the_remedy_names_unredacted_publish_when_redacting(self, tmp_path):
+        d = _write_dataset(tmp_path)
+        (d / "README.md").write_text("# Frogs\n")
+        plan = check_dataset_push(d, "me/frogs", coordinates="round")
+        assert plan.refused and "--no-card --unredacted publish" in plan.reason
+        assert not plan.card  # the rest is planned as the --no-card push it points to
+        assert not check_dataset_push(
+            d, "me/frogs", card=False, coordinates="round", unredacted="publish"
+        ).refused
+
+    def test_a_readme_that_is_not_a_regular_file_stops_the_push(self, tmp_path):
+        d = _write_dataset(tmp_path)
+        (d / "README.md").mkdir()
+        assert "isn't a regular file" in check_dataset_push(d, "me/frogs").reason
+        (d / "README.md").rmdir()
+        (d / "README.md").symlink_to(tmp_path / "elsewhere.md")  # dangling
+        assert "isn't a regular file" in check_dataset_push(d, "me/frogs").reason
+        assert not (tmp_path / "elsewhere.md").exists()
+
     def test_dry_run_reports_the_hand_written_readme(self, tmp_path):
         d = _write_dataset(tmp_path)
         (d / "README.md").write_text("# Frogs\n")

@@ -429,17 +429,28 @@ def check_dataset_push(
                 "or dataset.json to build one from"
             )
     card_due = card_text is not None
-    files = hf._unvouched_files(path, coordinates, unredacted, coordinate_decimals, card=card_due)
-    redacted = files_to_redact(path, card=card_due) if coordinates != "keep" else []
     reason = None
     readme = Path(path) / "README.md"
-    if card_due and readme.exists() and not is_generated_card(readme):
-        reason = (
-            f"{readme} wasn't written by bioamla, and the generated dataset card would "
-            "replace it. Push with --no-card to upload it as it is, or move it away to "
-            "have a card generated"
-        )
-    elif files and unredacted == "refuse":
+    if card_due and (readme.is_symlink() or readme.exists()):
+        if readme.is_symlink() or not readme.is_file():
+            reason = f"{readme} isn't a regular file, so no dataset card can be written to it"
+        elif not is_generated_card(readme):
+            reason = (
+                f"{readme} wasn't written by bioamla, and the generated dataset card would "
+                "replace it"
+            )
+        if reason is not None:
+            card_due = False  # the push stops here: plan the rest as if --no-card
+            remedy = "--no-card"
+            if coordinates != "keep" and unredacted == "refuse":
+                remedy += " --unredacted publish (bioamla can't redact a hand-written README)"
+            reason += (
+                f". Push with {remedy} to upload it as it is, or move it away to have a "
+                "card generated"
+            )
+    files = hf._unvouched_files(path, coordinates, unredacted, coordinate_decimals, card=card_due)
+    redacted = files_to_redact(path, card=card_due) if coordinates != "keep" else []
+    if reason is None and files and unredacted == "refuse":
         reason = hf._unvouched_refusal(files, coordinates)
     return DatasetPushPlan(
         path=str(path),
