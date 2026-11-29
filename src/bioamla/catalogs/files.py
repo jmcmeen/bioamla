@@ -262,10 +262,12 @@ def push_dataset_folder(
     the card is written. ``license`` (a Hub license id such as ``cc-by-nc-4.0``) is the
     dataset's, written to the card so the Hub shows it; it needs ``card``.
     ``on_notice(level, message)`` hears about the card and each warning before the
-    upload starts.
+    upload starts. A ``README.md`` that bioamla didn't generate is never overwritten:
+    with ``card``, the push stops instead.
 
     Raises:
-        InvalidInputError: If ``unredacted="refuse"`` and such files exist, or for a
+        InvalidInputError: If the card would replace a hand-written ``README.md``, if
+            ``unredacted="refuse"`` and such files exist, or for a
             ``license`` that isn't a Hub license id or comes without ``card``.
         CatalogError: If the push fails.
     """
@@ -341,8 +343,8 @@ class DatasetPushPlan:
         unvouched: Files it can't vouch for (see
             :func:`bioamla.datasets.unredacted_location_files`).
         left_out: The ``unvouched`` files left out of the upload (``skip``).
-        refused: Whether the push would stop before uploading (``refuse`` with
-            unvouched files).
+        refused: Whether the push would stop before uploading (a hand-written
+            ``README.md`` the card would replace, or ``refuse`` with unvouched files).
         reason: Why it would stop, if it would.
         warnings: The warnings the push would give.
     """
@@ -383,9 +385,10 @@ def check_dataset_push(
 ) -> DatasetPushPlan:
     """Check a dataset push as :func:`push_dataset_folder` would, without pushing.
 
-    Nothing is written (no card) and nothing is sent to the Hub. A push that
-    ``unredacted="refuse"`` would stop is reported (``refused`` and ``reason``), not
-    raised, so a caller can read which files are the reason. The push itself runs
+    Nothing is written (no card) and nothing is sent to the Hub. A push that would
+    stop is reported (``refused`` and ``reason``), not raised, so a caller can read
+    why: a ``README.md`` bioamla didn't write, which the card would replace, or files
+    ``unredacted="refuse"`` won't publish. The push itself runs
     from this plan, so the two can't disagree.
 
     Raises:
@@ -397,7 +400,12 @@ def check_dataset_push(
             or (with ``license``) the card can't be built.
     """
     from bioamla.catalogs import huggingface as hf
-    from bioamla.datasets import dataset_card_text, files_to_redact, hub_license_id
+    from bioamla.datasets import (
+        dataset_card_text,
+        files_to_redact,
+        hub_license_id,
+        is_generated_card,
+    )
 
     hf._require_dir(str(path))
     hf._check_modes(coordinates, unredacted, coordinate_decimals)
@@ -421,9 +429,28 @@ def check_dataset_push(
                 "or dataset.json to build one from"
             )
     card_due = card_text is not None
+    reason = None
+    readme = Path(path) / "README.md"
+    if card_due and (readme.is_symlink() or readme.exists()):
+        if readme.is_symlink() or not readme.is_file():
+            reason = f"{readme} isn't a regular file, so no dataset card can be written to it"
+        elif not is_generated_card(readme):
+            reason = (
+                f"{readme} wasn't written by bioamla, and the generated dataset card would "
+                "replace it"
+            )
+        if reason is not None:
+            card_due = False  # the push stops here: plan the rest as if --no-card
+            reason += (
+                ". Use --no-card to push without a card (--dry-run --no-card shows what "
+                "that push would do with it), or move it away to have a card generated"
+            )
     files = hf._unvouched_files(path, coordinates, unredacted, coordinate_decimals, card=card_due)
     redacted = files_to_redact(path, card=card_due) if coordinates != "keep" else []
-    refused = bool(files) and unredacted == "refuse"
+    if files and unredacted == "refuse":
+        # Said either way, so following the README advice can't publish these unawares.
+        refusal = hf._unvouched_refusal(files, coordinates)
+        reason = refusal if reason is None else f"{reason}. Either way: {refusal}"
     return DatasetPushPlan(
         path=str(path),
         repo_id=repo_id,
@@ -436,8 +463,8 @@ def check_dataset_push(
         redacted=[f for f in redacted if f not in set(files)],
         unvouched=files,
         left_out=files if unredacted == "skip" else [],
-        refused=refused,
-        reason=hf._unvouched_refusal(files, coordinates) if refused else None,
+        refused=reason is not None,
+        reason=reason,
         warnings=_warnings(path, coordinates, unredacted, files),
     )
 

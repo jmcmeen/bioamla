@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- `bioamla.datasets.is_generated_card()` and `CARD_MARKER` tell a dataset card bioamla wrote
+  from a README somebody wrote.
+
+### Fixed
+
+- `catalogs hf push-dataset` no longer overwrites a hand-written `README.md` with the generated
+  dataset card. The push stops before anything is written or uploaded and points at `--no-card`
+  (push without a card) or moving the README away to have a card generated; `--dry-run` reports
+  the same. A card bioamla wrote
+  earlier is still regenerated, and a `README.md` that is a directory or a symlink also stops
+  the push (#371).
+
 ## [0.5.3] - 2026-11-28
 
 ### Added

@@ -431,7 +431,20 @@ class TestUnredactedLocationFiles:
 class TestPushVouchesForTheCard:
     """push_dataset_folder: a hand-written README.md the card replaces is vouched for."""
 
-    def test_the_card_replaces_a_hand_written_readme(self, tmp_path, monkeypatch) -> None:
+    def test_the_card_replaces_a_readme_bioamla_wrote(self, tmp_path, monkeypatch) -> None:
+        from bioamla.catalogs import push_dataset_folder
+        from bioamla.datasets import CARD_MARKER
+
+        api = _RecordingApi()
+        monkeypatch.setattr(hf, "_get_hf_api", lambda: api)
+        _write_csv(tmp_path / "metadata.csv")
+        (tmp_path / "README.md").write_text(f"Site at 35.1234, -82.5678\n\n{CARD_MARKER}\n")
+        push_dataset_folder(tmp_path, "me/frogs", coordinates="round")
+        assert "35.1234" not in (tmp_path / "README.md").read_text()
+
+    def test_a_hand_written_readme_is_neither_replaced_nor_published(
+        self, tmp_path, monkeypatch
+    ) -> None:
         from bioamla.catalogs import push_dataset_folder
 
         api = _RecordingApi()
@@ -440,9 +453,10 @@ class TestPushVouchesForTheCard:
         (tmp_path / "README.md").write_text("Site at 35.1234, -82.5678\n")
         with pytest.raises(InvalidInputError, match="README.md"):
             push_dataset_folder(tmp_path, "me/frogs", card=False, coordinates="round")
+        with pytest.raises(InvalidInputError, match="--no-card"):
+            push_dataset_folder(tmp_path, "me/frogs", coordinates="round")
         assert api.uploads == []
-        push_dataset_folder(tmp_path, "me/frogs", coordinates="round")
-        assert "35.1234" not in (tmp_path / "README.md").read_text()
+        assert (tmp_path / "README.md").read_text() == "Site at 35.1234, -82.5678\n"
 
     def test_the_preview_vouches_for_the_readme_only_if_a_card_can_be_written(
         self, tmp_path
