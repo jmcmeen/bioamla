@@ -84,12 +84,14 @@ from bioamla.datasets.licenses import (
 )
 from bioamla.datasets.manifest import (
     BIOAMLA_DATASET_FORMAT,
+    CARD_MARKER,
     HUB_LICENSES,
     DatasetManifest,
     build_dataset_card,
     build_manifest_from_metadata,
     dataset_card_text,
     hub_license_id,
+    is_generated_card,
     load_dataset_manifest,
     save_dataset_manifest,
     summarize_recordings,
@@ -213,6 +215,8 @@ __all__ = [
     "add_recording_metadata",
     "build_dataset_card",
     "dataset_card_text",
+    "CARD_MARKER",
+    "is_generated_card",
     "HUB_LICENSES",
     "hub_license_id",
     "write_dataset_card",

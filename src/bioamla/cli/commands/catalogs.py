@@ -317,7 +317,8 @@ def hf_push_dataset(
 
     When ``--card`` is set (default) and the folder has a ``dataset.json`` manifest
     or a ``metadata.csv``, a ``README.md`` dataset card is generated first; folders
-    without either are pushed as-is. ``--license`` puts the dataset's license in the
+    without either are pushed as-is. A ``README.md`` that bioamla didn't generate is
+    never replaced: the push stops, and ``--no-card`` uploads it as it is. ``--license`` puts the dataset's license in the
     card's front matter, and the card lists the licenses its files carry.
 
     ``--coordinates round`` or ``strip`` redacts recorder locations in what is

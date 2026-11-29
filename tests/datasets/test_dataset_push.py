@@ -3,12 +3,15 @@
 from click.testing import CliRunner
 
 import bioamla.catalogs.huggingface as hf
+from bioamla.catalogs import check_dataset_push
 from bioamla.catalogs._models import PushResult
 from bioamla.cli.commands.catalogs import catalogs
 from bioamla.datasets import (
+    CARD_MARKER,
     DatasetManifest,
     build_dataset_card,
     create_label_map,
+    is_generated_card,
     write_dataset_card,
 )
 from bioamla.datasets._metadata import write_metadata_csv
@@ -59,6 +62,13 @@ class TestWriteDatasetCard:
         path = write_dataset_card(str(d))
         assert path == str(d / "README.md")
         assert "task_categories:" in (d / "README.md").read_text()
+
+    def test_the_written_card_is_recognized_as_generated(self, tmp_path):
+        d = _write_dataset(tmp_path)
+        assert is_generated_card(write_dataset_card(str(d)))
+        (d / "NOTES.md").write_text("# Notes\n")
+        assert not is_generated_card(d / "NOTES.md")
+        assert not is_generated_card(d / "missing.md")
 
     def test_returns_none_when_not_a_dataset(self, tmp_path):
         # No metadata.csv and no dataset.json -> nothing to build a card from.
@@ -114,6 +124,56 @@ class TestPushDatasetCli:
         assert res.exit_code == 0, res.output
         assert pushed["n"] == 1
         assert not (tmp_path / "README.md").exists()
+
+    def test_a_hand_written_readme_stops_the_push_and_is_kept(self, tmp_path, monkeypatch):
+        d = _write_dataset(tmp_path)
+        (d / "README.md").write_text("# Frogs\n\nMethods and credits.\n")
+        pushed = []
+        monkeypatch.setattr(hf, "push_dataset", lambda *a, **k: pushed.append(a))
+        res = CliRunner().invoke(catalogs, ["hf", "push-dataset", str(d), "me/frogs"])
+        assert res.exit_code != 0
+        assert "--no-card" in res.output
+        assert not pushed
+        assert (d / "README.md").read_text() == "# Frogs\n\nMethods and credits.\n"
+
+    def test_no_card_pushes_a_hand_written_readme_as_it_is(self, tmp_path, monkeypatch):
+        d = _write_dataset(tmp_path)
+        (d / "README.md").write_text("# Frogs\n")
+        monkeypatch.setattr(
+            hf, "push_dataset", lambda *a, **k: PushResult("r", "dataset", "u", 1, 1)
+        )
+        res = CliRunner().invoke(catalogs, ["hf", "push-dataset", str(d), "me/frogs", "--no-card"])
+        assert res.exit_code == 0, res.output
+        assert (d / "README.md").read_text() == "# Frogs\n"
+
+    def test_a_card_bioamla_wrote_is_regenerated(self, tmp_path, monkeypatch):
+        d = _write_dataset(tmp_path)
+        (d / "README.md").write_text(f"# Old card\n\n{CARD_MARKER}\n")
+        monkeypatch.setattr(
+            hf, "push_dataset", lambda *a, **k: PushResult("r", "dataset", "u", 1, 1)
+        )
+        res = CliRunner().invoke(catalogs, ["hf", "push-dataset", str(d), "me/frogs"])
+        assert res.exit_code == 0, res.output
+        text = (d / "README.md").read_text()
+        assert "Old card" not in text
+        assert "task_categories:" in text
+
+    def test_a_hand_written_readme_is_reported_by_the_check(self, tmp_path):
+        d = _write_dataset(tmp_path)
+        (d / "README.md").write_text("# Frogs\n")
+        plan = check_dataset_push(d, "me/frogs")
+        assert plan.refused
+        assert "README.md" in plan.reason and "--no-card" in plan.reason
+        assert not check_dataset_push(d, "me/frogs", card=False).refused
+        assert (d / "README.md").read_text() == "# Frogs\n"
+
+    def test_dry_run_reports_the_hand_written_readme(self, tmp_path):
+        d = _write_dataset(tmp_path)
+        (d / "README.md").write_text("# Frogs\n")
+        res = CliRunner().invoke(catalogs, ["hf", "push-dataset", str(d), "--dry-run"])
+        assert res.exit_code == 0, res.output
+        assert "would stop" in res.output and "README.md" in res.output
+        assert (d / "README.md").read_text() == "# Frogs\n"
 
     def test_push_failure_surfaces_login_hint(self, tmp_path, monkeypatch):
         from bioamla.exceptions import CatalogError
