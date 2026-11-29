@@ -191,6 +191,8 @@ class TestValidation:
             {"window_seconds": 0},
             {"playhead": 1.5},
             {"db_range": -1},
+            {"backend": "scipy"},
+            {"viz_type": "waveform", "backend": "scipy"},
         ],
     )
     def test_bad_arguments(self, test_audio_path: str, tmp_path, kwargs) -> None:

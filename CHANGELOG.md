@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- `compute_stft()`, `compute_mel_spectrogram()`, `generate_spectrogram()` and
+  `generate_spectrogram_video()` refuse a `backend` other than `"auto"`, `"librosa"` or `"torch"`
+  with an `InvalidInputError` naming the choices. A typo or an unsupported name such as
+  `"scipy"` used to run silently as `"auto"`, which imports torch to look for a GPU. The
+  `backend` parameters are typed as those three literals (#396).
+
 ## [0.5.4] - 2026-11-29
 
 ### Added
