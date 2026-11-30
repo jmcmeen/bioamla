@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Training decodes only the start of each recording that reaches the model (the first
+  ~10.24 s the AST feature extractor keeps, plus a second of margin) in the corrupt-file check,
+  the normalization statistics and every training and evaluation batch, instead of the whole
+  file. The model's input is unchanged. On BirdSet HSN (5,460 Xeno-canto recordings, 6.2 GB)
+  the steps before training went from 12 min to 2 min on a cold cache. With time-stretch
+  augmentation the window grows by the largest stretch rate. A file is now dropped as corrupt
+  only when that window can't be decoded.
+- Training adds its label ids as a new column instead of rewriting the dataset, which wrote
+  every row again, audio included, into the `datasets` cache (6.2 GB for BirdSet HSN) (#385).
+
 ## [0.5.7] - 2026-11-30
 
 ### Fixed

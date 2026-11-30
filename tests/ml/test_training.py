@@ -869,6 +869,7 @@ class TestTrainAst:
         class _FE:
             model_input_names = ["input_values"]
             sampling_rate = 16000
+            max_length = 1024
             do_normalize = True
             mean = 0.0
             std = 1.0
@@ -954,7 +955,7 @@ class TestTrainAst:
         from bioamla.exceptions import DependencyError
         from bioamla.ml.training import train_ast
 
-        def no_decoder(audio, sampling_rate):  # not a mock: dill can't hash one, and warns
+        def no_decoder(audio, sampling_rate, max_seconds=None):  # not a mock: dill can't hash it
             raise DependencyError("ffmpeg is missing")
 
         with (
@@ -1188,6 +1189,49 @@ class TestDecodeExampleAudio:
             decode_example_audio({"path": None, "bytes": None}, 16000)
         with pytest.raises(AudioLoadError):
             decode_example_audio(str(tmp_path / "missing.wav"), 16000)
+
+    def test_a_window_reads_only_the_start(self, tmp_path) -> None:
+        import numpy as np
+        import soundfile as sf
+
+        from bioamla.ml.training import decode_example_audio
+
+        rng = np.random.default_rng(0)
+        wave = (rng.standard_normal(8000 * 30) * 0.1).astype(np.float32)  # 30 s at 8 kHz
+        for name, fmt in [("long.wav", "WAV"), ("long.ogg", "OGG")]:
+            path = tmp_path / name
+            sf.write(path, wave, 8000, format=fmt)
+            for audio in (str(path), {"path": name, "bytes": path.read_bytes()}):
+                assert len(decode_example_audio(audio, 16000, max_seconds=2.0)) == 32000
+                assert len(decode_example_audio(audio, None, max_seconds=2.0)) == 16000
+        # A window longer than the file is the whole file.
+        assert len(decode_example_audio(str(tmp_path / "long.wav"), None, 60.0)) == len(wave)
+
+    def test_a_missing_file_is_an_error_with_a_window_too(self, tmp_path) -> None:
+        from bioamla.exceptions import AudioLoadError
+        from bioamla.ml.training import decode_example_audio
+
+        with pytest.raises(AudioLoadError):
+            decode_example_audio(str(tmp_path / "missing.wav"), 16000, max_seconds=5.0)
+
+    def test_the_window_gives_the_model_the_same_input_as_the_whole_file(self, tmp_path) -> None:
+        import numpy as np
+        import soundfile as sf
+        from transformers import ASTFeatureExtractor
+
+        from bioamla.ml.training import BatchPreprocessor, model_input_seconds
+
+        fe = ASTFeatureExtractor()  # defaults; nothing downloaded
+        rng = np.random.default_rng(1)
+        path = tmp_path / "rec.ogg"  # a 40 s recording at 32 kHz, resampled to 16 kHz
+        sf.write(path, (rng.standard_normal(32000 * 40) * 0.1).astype(np.float32), 32000)
+        batch = {"input_values": [str(path)], "labels": [0]}
+
+        whole = BatchPreprocessor(fe)(batch)["input_values"]
+        window = BatchPreprocessor(fe, max_seconds=model_input_seconds(fe))(batch)["input_values"]
+        assert whole.shape == window.shape == (1, fe.max_length, fe.num_mel_bins)
+        np.testing.assert_allclose(window.numpy(), whole.numpy(), atol=1e-4)
+        assert 10.2 < model_input_seconds(fe) < 12
 
     def test_training_never_loads_torchcodec(self, tmp_path) -> None:
         """A run over local files never imports torchcodec (it fails with FFmpeg 9)."""
