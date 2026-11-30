@@ -11,8 +11,7 @@ All notable changes to this project are documented here. The format is based on
 ### Fixed
 
 - `catalogs hf push-dataset --unredacted skip` says what it does to files it leaves out that
-  an earlier push published: they're deleted from the repository, so no unredacted copy stays
-  there. The warning, the `--dry-run` report, `--help` and the command's description said
+  are already in the repository: they're deleted from it, so no unredacted copy stays there. The warning, the `--dry-run` report, `--help` and the command's description said
   only "Leaving out" (#398).
 
 - `models ast train` refuses a list-valued (multi-label) label column with the same one-line
