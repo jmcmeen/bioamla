@@ -556,6 +556,7 @@ def audio_visualize(
     cmap: str,
     dpi: int,
     legend: bool,
+    backend: str,
     boxes: tuple[str, ...],
     annotations: str | None,
 ) -> None:
@@ -589,6 +590,7 @@ def audio_visualize(
         cmap=cmap,
         dpi=dpi,
         legend=legend,
+        backend=backend,
         boxes=[_parse_box(b) for b in boxes],
         annotations=annotations,
     )

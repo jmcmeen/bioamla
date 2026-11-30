@@ -84,7 +84,7 @@ def picture_options(f: Callable) -> Callable:
     """The drawing options ``audio visualize`` and ``batch audio visualize`` share, with
     the same defaults as :mod:`bioamla.viz`, so both draw the same picture of a file:
     ``--n-fft``, ``--hop-length``, ``--n-mels``, ``--n-mfcc``, ``--cmap``, ``--dpi``,
-    ``--legend/--no-legend``."""
+    ``--legend/--no-legend``, ``--backend``."""
     positive = click.IntRange(min=1)
     options = [
         click.option("--n-fft", default=DEFAULT_N_FFT, show_default=True, type=positive,
@@ -101,6 +101,10 @@ def picture_options(f: Callable) -> Callable:
                      help="Output DPI"),
         click.option("--legend/--no-legend", default=True, show_default=True,
                      help="Show axes, title, and colorbar"),
+        click.option("--backend", default="auto", show_default=True,
+                     type=click.Choice(["auto", "librosa", "torch"]),
+                     help="Spectrogram compute backend: auto uses torch on a CUDA GPU, "
+                     "librosa (CPU) otherwise, importing torch to check; librosa skips that"),
     ]  # fmt: skip
     for option in reversed(options):
         f = option(f)

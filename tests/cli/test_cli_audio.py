@@ -647,6 +647,17 @@ def test_visualize_explicit_output(runner, tmp_path, mocker):
     assert gen.call_args.kwargs["viz_type"] == "waveform"
 
 
+def test_visualize_backend(runner, mocker):
+    gen = mocker.patch("bioamla.viz.generate_spectrogram")
+    result = runner.invoke(cli, ["audio", "visualize", "in.wav", "--backend", "librosa"])
+    assert result.exit_code == 0, result.output
+    assert gen.call_args.kwargs["backend"] == "librosa"
+    runner.invoke(cli, ["audio", "visualize", "in.wav"])
+    assert gen.call_args.kwargs["backend"] == "auto"
+    bad = runner.invoke(cli, ["audio", "visualize", "in.wav", "--backend", "scipy"])
+    assert bad.exit_code != 0
+
+
 def test_visualize_error(runner, mocker):
     from bioamla.exceptions import ProcessingError
 

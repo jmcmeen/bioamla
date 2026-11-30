@@ -571,7 +571,7 @@ def audio_segment(
 @quiet_option
 def audio_visualize(
     input_dir, input_file, output_dir, plot_type, n_fft, hop_length, n_mels, n_mfcc, cmap, dpi,
-    legend, max_workers, recursive, quiet,
+    legend, backend, max_workers, recursive, quiet,
 ) -> None:  # fmt: skip
     """Batch generate audio visualizations (PNG), drawn with the same drawing options and
     defaults as `audio visualize`, so a file's picture is the same either way. Boxes and
@@ -584,7 +584,8 @@ def audio_visualize(
             "batch.audio.visualize", input_dir=input_dir, input_file=input_file, output_dir=output_dir, max_workers=max_workers, recursive=recursive, quiet=quiet,
             header=f"Generating {plot_type} visualizations...",
             plot_type=plot_type, n_fft=n_fft, hop_length=hop_length, n_mels=n_mels,
-            n_mfcc=n_mfcc, cmap=cmap, dpi=dpi, legend=legend, verbose=not quiet,
+            n_mfcc=n_mfcc, cmap=cmap, dpi=dpi, legend=legend, backend=backend,
+            verbose=not quiet,
         )  # fmt: skip
         _report(result, output_dir, quiet)
     finally:
