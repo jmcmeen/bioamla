@@ -15,6 +15,15 @@ All notable changes to this project are documented here. The format is based on
   statistics and the unreadable-file check use the first event, and rows with no events use the
   start. Rows aren't duplicated, so the dataset isn't copied once per event (#408).
 
+## [0.5.16] - 2026-11-30
+
+### Fixed
+
+- `catalogs hf push-dataset --unredacted skip` says what it does to files it leaves out that
+  are already in the repository: they're deleted from it, so no unredacted copy stays there.
+  The warning, the `--dry-run` report, `--help` and the command's description said only
+  "Leaving out" (#398).
+
 ## [0.5.15] - 2026-11-30
 
 ### Fixed
@@ -1544,7 +1553,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.15...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.16...HEAD
+[0.5.16]: https://github.com/jmcmeen/bioamla/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/jmcmeen/bioamla/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/jmcmeen/bioamla/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/jmcmeen/bioamla/compare/v0.5.12...v0.5.13
