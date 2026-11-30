@@ -260,6 +260,9 @@ def _label_ids(dataset, label_column: str) -> tuple[list[str], dict[Any, int]]:
         except InvalidInputError as e:
             raise TrainingError(str(e)) from e
     values = [value for split in splits for value in split[label_column]]
+    # The classes the model learns from: the train split's (or the one dataset's).
+    train = dataset.get("train", splits[0]) if not isinstance(dataset, Dataset) else dataset
+    trained = list(train[label_column])
     unlabeled = sum(value is None for value in values)
     if unlabeled:
         raise TrainingError(
@@ -277,20 +280,21 @@ def _label_ids(dataset, label_column: str) -> tuple[list[str], dict[Any, int]]:
                 f"(an id outside its {len(feature.names)} classes); "
                 "training needs one label per row"
             )
-        _check_two_classes({feature.names[v] for v in values}, label_column)
+        _check_two_classes({feature.names[v] for v in trained}, label_column)
         return list(feature.names), {idx: idx for idx in range(len(feature.names))}
     distinct = sorted(set(values))
-    _check_two_classes({str(v) for v in distinct}, label_column)
+    _check_two_classes({str(v) for v in trained}, label_column)
     return [str(value) for value in distinct], {value: idx for idx, value in enumerate(distinct)}
 
 
 def _check_two_classes(present: set[str], label_column: str) -> None:
-    """Refuse data with fewer than two classes: a classifier trained on one learns
-    nothing, and its perfect accuracy would hide that."""
+    """Refuse training data with fewer than two classes: a classifier trained on one
+    learns nothing, and its perfect accuracy would hide that."""
     if len(present) < 2:
         found = f"only {next(iter(present))!r}" if present else "none"
         raise TrainingError(
-            f"The label column {label_column!r} holds {found}; training a classifier needs "
+            f"The training rows' label column {label_column!r} holds {found}; training a "
+            "classifier needs "
             "at least two classes. A sliced split (train[:N]) takes the first N rows, which "
             "may all be one class."
         )

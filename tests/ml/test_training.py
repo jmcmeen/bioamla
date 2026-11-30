@@ -449,10 +449,10 @@ class TestLabelIds:
         from datasets import Dataset, DatasetDict
 
         dd = DatasetDict(
-            train=Dataset.from_dict({"audio": ["a"], "label": ["frog"]}),
+            train=Dataset.from_dict({"audio": ["a", "c"], "label": ["frog", "toad"]}),
             test=Dataset.from_dict({"audio": ["b"], "label": ["bird"]}),
         )
-        assert _label_ids(dd, "label")[0] == ["bird", "frog"]
+        assert _label_ids(dd, "label")[0] == ["bird", "frog", "toad"]
 
     def test_row_without_a_label_is_an_error(self) -> None:
         from bioamla.ml.training import _label_ids
@@ -498,6 +498,12 @@ class TestLabelIds:
         )
         with pytest.raises(TrainingError, match="holds only 'wren'"):
             _label_ids(cl, "category")
+        # The train split decides: a second class only in the test split doesn't count.
+        from datasets import DatasetDict
+
+        jay = Dataset.from_dict({"audio": ["c"], "category": ["jay"]})
+        with pytest.raises(TrainingError, match="holds only 'wren'"):
+            _label_ids(DatasetDict(train=one, test=jay), "category")
 
     def test_missing_column_is_an_error_naming_the_columns(self) -> None:
         from bioamla.ml.training import _label_ids
