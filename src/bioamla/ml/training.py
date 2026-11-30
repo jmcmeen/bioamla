@@ -437,8 +437,8 @@ def _with_eval_split(dataset, train_dataset: str, split: str, eval_split: str, l
     if isinstance(dataset, DatasetDict):
         raise TrainingError(
             f"{train_dataset} has fixed splits ({', '.join(sorted(dataset))}) and is "
-            "evaluated on its own test or validation split, so eval_split "
-            "(--eval-split) doesn't apply to it"
+            "its split column (or split folders) decides what it evaluates on, so "
+            "eval_split (--eval-split) doesn't apply to it"
         )
     _check_eval_split(train_dataset, split, eval_split)
     evaluation, _ = _load_train_dataset(train_dataset, eval_split, label_column)
@@ -566,6 +566,15 @@ def _audio_column_of(part, audio_column: str | None, label_column: str, where: s
     return part.rename_column(name, "audio")
 
 
+def _has_named_splits(train_dataset: str) -> bool:
+    """Whether ``train_dataset`` has named splits to load one by one: a Hugging Face
+    dataset (not a local path) or a folder of Parquet files."""
+    path = Path(train_dataset).expanduser()
+    if not path.exists():
+        return True
+    return path.is_dir() and not (path / "metadata.csv").exists() and bool(_parquet_files(path))
+
+
 def _check_eval_split(train_dataset: str, split: str, eval_split: str) -> None:
     """Refuse an ``eval_split`` that can't be a separate split of ``train_dataset``.
 
@@ -582,11 +591,7 @@ def _check_eval_split(train_dataset: str, split: str, eval_split: str) -> None:
             f"eval_split (--eval-split) is the training split {split!r}; name another "
             "split, or leave it out to hold out 20% of the training split"
         )
-    path = Path(train_dataset).expanduser()
-    parquet_folder = (
-        path.is_dir() and not (path / "metadata.csv").exists() and bool(_parquet_files(path))
-    )
-    if path.exists() and not parquet_folder:
+    if not _has_named_splits(train_dataset):
         raise TrainingError(
             f"eval_split (--eval-split) takes a split of a Hugging Face dataset or a "
             f"folder of Parquet files; {train_dataset} has no named splits to load "
@@ -1130,6 +1135,22 @@ def train_ast(
     if eval_split is not None:
         dataset = _with_eval_split(dataset, train_dataset, split, eval_split, label_column_option)
     dataset = _use_audio_column(dataset, audio_column, category_label_column, train_dataset)
+    trained_split = split
+    if isinstance(dataset, DatasetDict) and "train" not in dataset:
+        # Fixed splits without a train split, as from a folder pulled with --split test.
+        if len(dataset) != 1:
+            raise TrainingError(
+                f"{train_dataset} has the splits {', '.join(sorted(dataset))} and none called "
+                "train, so there is nothing to train on. Rename one of them to train in the "
+                "split column (or split folders), or drop the split column to train on every "
+                "row with 20% held out"
+            )
+        (trained_split,) = dataset
+        logger.warning(
+            f"{train_dataset} has no train split, only {trained_split!r}: training on it, "
+            "with 20% held out for evaluation"
+        )
+        dataset = dataset[trained_split]
     fixed_eval = "test"
     if isinstance(dataset, DatasetDict) and "test" not in dataset and "validation" in dataset:
         # Fixed splits with only a validation split: evaluate on it.
@@ -1173,10 +1194,14 @@ def train_ast(
     if isinstance(dataset, Dataset):
         dataset = _split_off_eval(dataset, num_labels)
         evaluated_on = None
+        hint = ""
+        if _has_named_splits(train_dataset):
+            hint = (
+                " To evaluate on one of the dataset's own splits, pass eval_split (--eval-split)."
+            )
         logger.info(
-            f"Training on {len(dataset['train'])} rows of split {split!r}, evaluating on "
-            f"{len(dataset['test'])} held out from it (20%). To evaluate on one of the "
-            "dataset's own splits, pass eval_split (--eval-split)."
+            f"Training on {len(dataset['train'])} rows of split {trained_split!r}, evaluating on "
+            f"{len(dataset['test'])} held out from it (20%).{hint}"
         )
         _note_unused_splits(train_dataset, {split})
     elif isinstance(dataset, DatasetDict) and "test" not in dataset:
