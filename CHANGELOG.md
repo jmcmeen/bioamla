@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.11] - 2026-11-30
+
 ### Fixed
 
 - `catalogs hf pull-dataset` keeps each row's license and attribution. It wrote only
@@ -1490,7 +1492,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.10...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.11...HEAD
+[0.5.11]: https://github.com/jmcmeen/bioamla/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/jmcmeen/bioamla/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/jmcmeen/bioamla/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/jmcmeen/bioamla/compare/v0.5.7...v0.5.8
