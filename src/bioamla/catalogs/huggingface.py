@@ -536,6 +536,15 @@ def _extract_audio(cell: Any) -> tuple[Any, int, str | None]:
     raise InvalidInputError(f"Unrecognized audio cell type: {type(cell).__name__}")
 
 
+def _list_label_names(value: Any, label_feature: Any) -> list[str]:
+    """The label names in one row of a list-valued label column (missing items dropped)."""
+    return [
+        _label_to_str(v, label_feature.feature)
+        for v in value or []
+        if not _is_missing_label(v, label_feature.feature)
+    ]
+
+
 def _is_label_list(feature: Any) -> bool:
     """Whether a label feature is a list of single labels (a multi-label column)."""
     hf_datasets = import_extra("datasets", "ml")
@@ -748,6 +757,10 @@ def pull_dataset(
     provenance_fields: set[str] = set()
     multi_label = False
     try:
+        # Check every split's labels (already in memory) before any audio is written,
+        # so a refusal leaves no half-written dataset behind.
+        plans = []
+        any_label = False
         for split_name, ds in splits.items():
             audio_col = _detect_audio_column(ds.features, audio_column)
             label_col = _detect_label_column(ds.features, label_column)
@@ -760,7 +773,30 @@ def pull_dataset(
                     "multi-label pull keeps its labels in metadata.csv, so it needs "
                     "layout both or flat"
                 )
-            multi_label = multi_label or multi
+            if multi:
+                for idx, value in enumerate(ds[label_col]):
+                    names = _list_label_names(value, label_feature)
+                    clash = next((n for n in names if ";" in n), None)
+                    if clash is not None:
+                        raise InvalidInputError(
+                            f"The label {clash!r} (row {idx} of {split_name!r}) contains "
+                            "';', which separates a clip's labels in metadata.csv"
+                        )
+                    any_label = any_label or bool(names)
+            plans.append((split_name, ds, audio_col, label_col, label_feature, multi))
+        if len({plan[-1] for plan in plans}) > 1:
+            raise InvalidInputError(
+                f"Some splits of {repo_id!r} hold one label per row and others a list; pull "
+                "them one split at a time"
+            )
+        multi_label = any(plan[-1] for plan in plans)
+        if multi_label and not any_label:
+            raise InvalidInputError(
+                f"No clip of {repo_id!r} has a label (every list is empty), so there is "
+                "nothing to train on; pick another column with label_column"
+            )
+
+        for split_name, ds, audio_col, label_col, label_feature, multi in plans:
             provenance = _provenance_columns(ds.features, {audio_col, label_col})
             provenance_fields.update(provenance)
             # Rows with no label are left out (and counted) before any audio is decoded.
@@ -789,17 +825,7 @@ def pull_dataset(
                 fname = f"{idx:06d}_{stem}.wav"
                 if multi:
                     # Several labels or none: one folder, the labels in metadata.csv.
-                    names = [
-                        _label_to_str(v, label_feature.feature)
-                        for v in example[label_col] or []
-                        if not _is_missing_label(v, label_feature.feature)
-                    ]
-                    clash = next((n for n in names if ";" in n), None)
-                    if clash is not None:
-                        raise InvalidInputError(
-                            f"The label {clash!r} (row {idx} of {split_name!r}) contains ';', "
-                            "which separates a clip's labels in metadata.csv"
-                        )
+                    names = _list_label_names(example[label_col], label_feature)
                     rel = fname
                     row = {"file_name": rel, "labels": ";".join(names), "split": split_name}
                 else:
@@ -830,17 +856,7 @@ def pull_dataset(
         )
 
     if multi_label:
-        if any("label" in r for r in rows):
-            raise InvalidInputError(
-                f"Some splits of {repo_id!r} hold one label per row and others a list; pull "
-                "them one split at a time"
-            )
         labels = sorted({name for r in rows for name in r["labels"].split(";") if name})
-        if not labels:
-            raise InvalidInputError(
-                f"No clip of {repo_id!r} has a label (every list is empty), so there is "
-                "nothing to train on; pick another column with label_column"
-            )
         metadata_file = None
         if write_csv and rows:
             metadata_path = dest_path / "metadata.csv"

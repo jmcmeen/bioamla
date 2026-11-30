@@ -922,6 +922,7 @@ def _load_csv_dataset(train_path: Path, category_label_column: str):
             f"file_path, file_name). Found columns: {list(df.columns)}"
         )
 
+    requested = category_label_column
     label_col = None
     # labels (a multi-label CSV) only when no single-label column is there.
     for col in ["label", "category", "class", "species", category_label_column, "labels"]:
@@ -945,12 +946,16 @@ def _load_csv_dataset(train_path: Path, category_label_column: str):
 
     df["audio"] = df[file_col].apply(resolve_path)
     df[category_label_column] = df[label_col]
-    if label_col == "labels":
+    if label_col == "labels" and requested != "labels":
         # A multi-label metadata.csv (as pull-dataset writes one): the labels of each
-        # clip joined with ";", empty for a clip with no event.
-        df[category_label_column] = df[label_col].apply(
-            lambda v: [] if pd.isna(v) else [x for x in str(v).split(";") if x]
+        # clip joined with ";", empty for a clip with no event. Read as text, so a label
+        # like "1" or "NA" stays itself. A labels column named with the label-column
+        # option is read one label per row, as before.
+        raw = pd.read_csv(train_path, usecols=["labels"], dtype=str, keep_default_na=False)
+        df[category_label_column] = raw["labels"].apply(
+            lambda v: [x.strip() for x in v.split(";") if x.strip()]
         )
+        logger.info(f"{train_path}: reading the labels column as multi-label (';'-joined)")
 
     dataset, used_fixed_split = _dataframe_to_ast_dataset(df, category_label_column)
     if used_fixed_split:

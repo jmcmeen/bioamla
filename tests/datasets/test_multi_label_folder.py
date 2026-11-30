@@ -24,3 +24,27 @@ def test_merge_refuses_a_multi_label_folder(tmp_path) -> None:
 
     with pytest.raises(DatasetError, match="multi-label dataset.*merge"):
         merge_datasets([str(_folder(tmp_path / "src"))], str(tmp_path / "out"))
+
+
+def test_merge_refuses_before_copying_anything(tmp_path) -> None:
+    from bioamla.datasets import merge_datasets
+
+    single = tmp_path / "single"
+    single.mkdir()
+    (single / "b.wav").write_bytes(b"RIFF")
+    (single / "metadata.csv").write_text("file_name,label,split\nb.wav,wren,train\n")
+    out = tmp_path / "out"
+    with pytest.raises(DatasetError, match="multi-label dataset.*merge"):
+        merge_datasets([str(single), str(_folder(tmp_path / "multi"))], str(out))
+    assert not list(out.rglob("*.wav"))
+
+
+def test_merge_refuses_a_multi_label_output_folder(tmp_path) -> None:
+    from bioamla.datasets import merge_datasets
+
+    single = tmp_path / "single"
+    single.mkdir()
+    (single / "b.wav").write_bytes(b"RIFF")
+    (single / "metadata.csv").write_text("file_name,label,split\nb.wav,wren,train\n")
+    with pytest.raises(DatasetError, match="multi-label dataset.*merge"):
+        merge_datasets([str(single)], str(_folder(tmp_path / "out")))

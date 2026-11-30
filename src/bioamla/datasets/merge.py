@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import logging
 import shutil
 from pathlib import Path
@@ -116,6 +117,15 @@ def merge_datasets(
 
     output_metadata_path = output_path / metadata_filename
 
+    # Refuse a multi-label folder (as a source or as the output) before copying anything.
+    for metadata_path in [output_metadata_path] + [
+        Path(p) / metadata_filename for p in dataset_paths
+    ]:
+        if metadata_path.exists():
+            with open(metadata_path, newline="", encoding="utf-8") as f:
+                header = next(csv.reader(f), [])
+            refuse_multi_label(header, "merge", metadata_path)
+
     try:
         if output_metadata_path.exists():
             existing_rows, existing_fieldnames = read_metadata_csv(output_metadata_path)
@@ -144,7 +154,6 @@ def merge_datasets(
                 logger.info(f"Processing dataset: {dataset_path}")
 
             source_rows, source_fieldnames = read_metadata_csv(source_metadata_path)
-            refuse_multi_label(source_fieldnames, "merge", source_metadata_path)
             all_fieldnames.update(source_fieldnames)
 
             for row in source_rows:

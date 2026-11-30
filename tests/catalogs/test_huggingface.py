@@ -248,12 +248,15 @@ class TestPullDatasetLabels:
     ) -> None:
         from datasets import List, Value
 
-        clash = _unlabeled_dataset([["a;b", "c"], ["c"], []], List(Value("string")))
+        # Refused before any clip is written, even when the clash is in a later row.
+        clash = _unlabeled_dataset([["c"], [], ["a;b", "c"]], List(Value("string")))
         with pytest.raises(InvalidInputError, match="'a;b'.*contains ';'"):
             self._pull(clash, tmp_path / "one", monkeypatch)
+        assert not list((tmp_path / "one").rglob("*.wav"))
         empty = _unlabeled_dataset([[], []], List(Value("string")))
         with pytest.raises(InvalidInputError, match="every list is empty"):
             self._pull(empty, tmp_path / "two", monkeypatch)
+        assert not list((tmp_path / "two").rglob("*.wav"))
 
     def test_a_pulled_multi_label_folder_trains_multi_label(self, tmp_path, monkeypatch) -> None:
         from bioamla.ml.training import _is_list_feature, _load_train_dataset
