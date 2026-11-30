@@ -1311,6 +1311,42 @@ class TestTrainAst:
                                         dataloader_num_workers=1)  # fmt: skip
         assert (result.eval_split, result.eval_rows) == ("validation", 4)
 
+    @pytest.mark.parametrize("only", ["test", "validation"])
+    def test_fixed_splits_without_train_hold_out_from_the_one_split(
+        self, tmp_path, only, caplog
+    ) -> None:
+        import bioamla.ml.training as training
+        from datasets import DatasetDict
+
+        whole = _real_dataset_dict(tmp_path)
+        fixed = DatasetDict({only: whole["train"]})
+        fake_trainer = MagicMock()
+        fake_trainer.state = SimpleNamespace(log_history=[{"eval_accuracy": 0.5}])
+        fake_trainer.accelerator = None
+        with (
+            self._mocks(fake_trainer, tmp_path),
+            patch.object(training, "_load_train_dataset", return_value=(fixed, "category")),
+            caplog.at_level("WARNING", logger="bioamla.ml.training"),
+        ):
+            result = training.train_ast(train_dataset="pulled", training_dir=str(tmp_path),
+                                        dataloader_num_workers=1)  # fmt: skip
+        assert f"no train split, only '{only}'" in caplog.text
+        assert (result.train_rows, result.eval_rows, result.eval_split) == (3, 1, None)
+
+    def test_several_splits_without_train_are_refused(self, tmp_path) -> None:
+        import bioamla.ml.training as training
+        from datasets import DatasetDict
+
+        whole = _real_dataset_dict(tmp_path)
+        fixed = DatasetDict(test=whole["train"], validation=whole["test"])
+        with (
+            self._mocks(MagicMock(), tmp_path),
+            patch.object(training, "_load_train_dataset", return_value=(fixed, "category")),
+            pytest.raises(TrainingError, match=r"splits test, validation and none called train"),
+        ):
+            training.train_ast(train_dataset="pulled", training_dir=str(tmp_path),
+                               dataloader_num_workers=1)  # fmt: skip
+
     def test_training_never_forks_this_torch_live_process(self, tmp_path, monkeypatch) -> None:
         """datasets forks its workers and torch's thread pool deadlocks in a forked child
         (#318, #326): no datasets map or filter takes a ``num_proc``, whatever the
