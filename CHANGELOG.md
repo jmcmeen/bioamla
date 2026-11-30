@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.22] - 2026-11-30
+
 ### Added
 
 - Prediction with a multi-label model: `models ast predict`, `batch models predict` and
@@ -1626,7 +1628,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.21...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.22...HEAD
+[0.5.22]: https://github.com/jmcmeen/bioamla/compare/v0.5.21...v0.5.22
 [0.5.21]: https://github.com/jmcmeen/bioamla/compare/v0.5.20...v0.5.21
 [0.5.20]: https://github.com/jmcmeen/bioamla/compare/v0.5.19...v0.5.20
 [0.5.19]: https://github.com/jmcmeen/bioamla/compare/v0.5.18...v0.5.19
