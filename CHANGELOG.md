@@ -6,8 +6,6 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.5.20] - 2026-11-30
-
 ### Added
 
 - `catalogs hf pull-dataset` pulls a multi-label dataset instead of refusing its list-valued
@@ -19,6 +17,11 @@ All notable changes to this project are documented here. The format is based on
   containing `;`, or a pull where every clip's list is empty, is refused before any clip is
   written, and `dataset partition` and `merge` refuse a multi-label folder (as a source or as
   merge's output) before touching any file, since they sort clips by one label (#426).
+
+## [0.5.20] - 2026-11-30
+
+### Added
+
 - Multi-label training: `models ast train` (and `train_ast()`) trains on a label column that
   holds a list of labels per row, such as BirdSet's `ebird_code_multilabel` or FSD50K's
   `labels`, instead of refusing it. An empty list means no event. The model scores each class
