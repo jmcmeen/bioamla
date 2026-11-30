@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.23] - 2026-11-30
+
 ### Added
 
 - `models ast evaluate` (`evaluate_directory()`, `evaluate_model()`) scores a multi-label
@@ -1639,7 +1641,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.22...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.23...HEAD
+[0.5.23]: https://github.com/jmcmeen/bioamla/compare/v0.5.22...v0.5.23
 [0.5.22]: https://github.com/jmcmeen/bioamla/compare/v0.5.21...v0.5.22
 [0.5.21]: https://github.com/jmcmeen/bioamla/compare/v0.5.20...v0.5.21
 [0.5.20]: https://github.com/jmcmeen/bioamla/compare/v0.5.19...v0.5.20
