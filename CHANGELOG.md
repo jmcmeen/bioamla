@@ -15,6 +15,15 @@ All notable changes to this project are documented here. The format is based on
   downloading only that folder; labels come from its subfolders' names, if it has any. The same
   works for `models ast train --train-dataset repo:folder` (#415).
 
+## [0.5.16] - 2026-11-30
+
+### Fixed
+
+- `catalogs hf push-dataset --unredacted skip` says what it does to files it leaves out that
+  are already in the repository: they're deleted from it, so no unredacted copy stays there.
+  The warning, the `--dry-run` report, `--help` and the command's description said only
+  "Leaving out" (#398).
+
 ## [0.5.15] - 2026-11-30
 
 ### Fixed
@@ -1544,7 +1553,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.15...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.16...HEAD
+[0.5.16]: https://github.com/jmcmeen/bioamla/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/jmcmeen/bioamla/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/jmcmeen/bioamla/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/jmcmeen/bioamla/compare/v0.5.12...v0.5.13
