@@ -578,13 +578,16 @@ def _provenance_value(value: Any) -> str:
     return "'" + text if _runs_as_formula(text) else text
 
 
+_PLAIN_NUMBER = re.compile(r"[+-]?\d+(\.\d+)?")
+
+
 def _runs_as_formula(text: str) -> bool:
-    """Whether a spreadsheet would read ``text`` as a formula: it starts with ``=`` or
-    ``@``, or with ``+``/``-`` followed by something other than a digit or a space (so
-    ``-``, ``-1`` and ``+1 555`` stay as they are)."""
-    if text[:1] in ("=", "@"):
-        return True
-    return text[:1] in ("+", "-") and len(text) > 1 and not (text[1].isdigit() or text[1] == " ")
+    """Whether a spreadsheet could read ``text`` as a formula: it starts with ``=``,
+    ``+``, ``-`` or ``@`` (``-2+3+cmd|...`` runs as one too). Only a lone ``-`` and a
+    plain number such as ``-1`` are left as they are."""
+    if text[:1] not in ("=", "+", "-", "@"):
+        return False
+    return not (text == "-" or _PLAIN_NUMBER.fullmatch(text))
 
 
 def _label_to_str(value: Any, feature: Any) -> str:

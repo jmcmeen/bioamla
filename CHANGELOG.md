@@ -17,7 +17,8 @@ All notable changes to this project are documented here. The format is based on
   attribution files and the dataset card read. Xeno-canto's protocol-relative license URLs
   (`//creativecommons.org/...`) get `https:`. The copied values are made one line of inert text
   (newlines collapsed, lists joined with `; `, capped at 500 characters, and a value a
-  spreadsheet would run as a formula, such as `=...` or `@...`, escaped with `'`). Coordinates
+  spreadsheet could run as a formula, starting `=`, `+`, `-` or `@`, escaped with `'` unless
+  it's a plain number). Coordinates
   are still not copied (#407).
 - `ATTRIBUTIONS.md` escapes `|` in its table cells and keeps a source URL with spaces or
   parentheses in one link, so an attribution can't split a row.
