@@ -345,11 +345,20 @@ def _card_digest(text: str) -> str:
 def card_was_edited(text: str) -> bool:
     """Whether a dataset card bioamla wrote has been changed since: its text no longer
     matches the hash on its last line. A card without the hash (written before bioamla
-    added one) counts as unedited, since there is nothing to tell by."""
+    added one, or whose hash line was deleted by hand) counts as unedited, since there is
+    nothing to tell by."""
+    text = text.removeprefix("\ufeff")  # a byte-order mark an editor added isn't an edit
     match = _CARD_HASH.search(text)
     if match is None:
         return False
     return _card_digest(text[: match.start()] + text[match.end() :]) != match.group(1)
+
+
+def rehash_card(text: str) -> str:
+    """A generated card's text with its hash line made to match its (changed) text, as
+    bioamla does when it rewrites part of a card itself (redacting it for an upload)."""
+    body = _CARD_HASH.sub("", text)
+    return body + _CARD_HASH_LINE.format(_card_digest(body)) + "\n"
 
 
 def write_dataset_card(
