@@ -95,6 +95,8 @@ class TrainResult:
     final_loss: float | None = None
     #: The run's identifier, also on its log records (``run_id`` field).
     run_id: str | None = None
+    #: The final cmAP of a multi-label run (``None`` for a single-label one).
+    final_cmap: float | None = None
     #: Rows trained and evaluated on, before unreadable files are dropped and without
     #: augmentation copies.
     train_rows: int | None = None
@@ -110,6 +112,7 @@ class TrainResult:
             "final_accuracy": self.final_accuracy,
             "final_loss": self.final_loss,
             "run_id": self.run_id,
+            "final_cmap": self.final_cmap,
             "train_rows": self.train_rows,
             "eval_rows": self.eval_rows,
             "eval_split": self.eval_split,

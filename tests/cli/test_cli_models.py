@@ -147,9 +147,24 @@ def test_ast_train(runner: CliRunner, tmp_path) -> None:
     assert result.exit_code == 0, result.output
     assert "Training complete" in result.output
     assert "40 rows (held out 20% of training)" in result.output
+    assert "cmAP" not in result.output  # only a multi-label run reports it
     m.assert_called_once()
     # Augmentation is off by default — no layers requested means no pipeline.
     assert m.call_args.kwargs["augmentation"] is None
+
+
+def test_ast_train_reports_a_multi_label_runs_cmap(runner: CliRunner, tmp_path) -> None:
+    result_obj = TrainResult(model_path="m", epochs=1, final_cmap=0.6123)
+    with (
+        patch("bioamla.ml.training.train_ast", return_value=result_obj),
+        patch("bioamla.cli.logging_setup.configure_cli_logging"),
+    ):
+        result = runner.invoke(
+            cli,
+            ["models", "ast", "train", "--train-dataset", "me/ds", "--training-dir", str(tmp_path)],
+        )
+    assert result.exit_code == 0, result.output
+    assert "Final eval cmAP" in result.output and "0.6123" in result.output
 
 
 def test_ast_train_layer_opt_in(runner: CliRunner, tmp_path) -> None:
