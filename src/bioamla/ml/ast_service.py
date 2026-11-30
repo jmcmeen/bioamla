@@ -310,7 +310,10 @@ def evaluate_directory(
 
     Raises:
         NotFoundError: If a required path or matching audio is missing.
-        InvalidInputError: If the CSV is malformed.
+        InvalidInputError: If the CSV is malformed; for a multi-label model, if
+            ``threshold`` isn't between 0 and 1 or no ground-truth label is one of its
+            classes; for a single-label model, if the ground truth only has a
+            ``labels`` (list) column.
         ModelError: On model-load or inference failure.
     """
     if not Path(audio_dir).exists():
@@ -493,6 +496,16 @@ def _multi_label_result(
             f"{sorted(unknown)[0]!r}; its classes are {', '.join(names[:5])}"
             + (", ..." if len(names) > 5 else "")
             + "). Labels are joined with ';' and must match the model's class names"
+            + (
+                f" ({len(skipped)} file(s) couldn't be evaluated; first: {skipped[0]})"
+                if skipped
+                else ""
+            )
+        )
+    if not truth.any():
+        logger.warning(
+            "No evaluated file holds any of the model's classes, so cmAP and AUROC are "
+            "undefined and reported as 0"
         )
     if unknown:
         logger.warning(
