@@ -95,7 +95,8 @@ class TrainResult:
     final_loss: float | None = None
     #: The run's identifier, also on its log records (``run_id`` field).
     run_id: str | None = None
-    #: Rows trained and evaluated on (before unreadable files were dropped).
+    #: Rows trained and evaluated on, before unreadable files are dropped and without
+    #: augmentation copies.
     train_rows: int | None = None
     eval_rows: int | None = None
     #: The split evaluated on, or ``None`` when 20% of the training split was held out.

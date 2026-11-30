@@ -217,6 +217,19 @@ class TestTrainConfigOverlay:
         out = resolve_train_options({"num_train_epochs": 3})
         assert out == {**AST_TRAIN_DEFAULTS, "num_train_epochs": 3}
 
+    def test_dry_run_checks_the_eval_split(self, tmp_path) -> None:
+        from bioamla.exceptions import InvalidInputError
+        from bioamla.ml.train_config import check_train_options
+
+        csv = tmp_path / "meta.csv"
+        csv.write_text("file_name,label\na.wav,frog\n")
+        with pytest.raises(InvalidInputError, match="no named splits"):
+            check_train_options(str(csv), {"eval_split": "test"})
+        with pytest.raises(InvalidInputError, match="is the training split"):
+            check_train_options("owner/ds", {"eval_split": "train"})
+        plan = check_train_options("owner/ds", {"eval_split": "test"})
+        assert plan.options["eval_split"] == "test"
+
     def test_eval_split_reaches_train_ast(self) -> None:
         from bioamla.ml.train_config import train_ast_from_options
 
@@ -385,7 +398,8 @@ class TestDataframeToAstDataset:
         )
         ds, used = _dataframe_to_ast_dataset(df, "label")
         assert used is True
-        assert "test" in ds.keys()  # validation -> test (no test present)
+        # Kept by name; train_ast evaluates on it when there's no test split.
+        assert set(ds.keys()) == {"train", "validation"}
 
 
 class TestLabelIds:
@@ -616,6 +630,42 @@ class TestLoadTrainDatasetRouting:
         with caplog.at_level("INFO", logger="bioamla.ml.training"):
             _note_unused_splits(str(tmp_path), {"train", "test"})
         assert "not used: test_5s" in caplog.text
+
+    def test_eval_split_needs_named_splits(self, tmp_path) -> None:
+        """A source without named splits would evaluate on its training rows."""
+        from bioamla.ml.training import _check_eval_split
+
+        single = _write_parquet(tmp_path / "one.parquet", ["frog"])
+        csv = tmp_path / "meta.csv"
+        csv.write_text("file_name,label\na.wav,frog\n")
+        classes = tmp_path / "classes"
+        (classes / "frog").mkdir(parents=True)
+        for source in (single, csv, classes):
+            with pytest.raises(TrainingError, match="no named splits"):
+                _check_eval_split(str(source), "train", "test")
+        folder = tmp_path / "pq"
+        _write_parquet(folder / "train-00000-of-00001.parquet", ["frog"])
+        _check_eval_split(str(folder), "train", "test")  # a Parquet folder: fine
+        _check_eval_split("owner/ds", "train", "test")  # a Hub id: fine
+
+    def test_eval_split_labels_must_match(self, tmp_path, caplog) -> None:
+        import pandas as pd
+
+        from bioamla.ml.training import _load_train_dataset, _with_eval_split
+
+        _write_parquet(tmp_path / "train-00000-of-00001.parquet", ["frog", "bird"])
+        _write_parquet(tmp_path / "test-00000-of-00001.parquet", ["frog", "owl"])
+        train, _ = _load_train_dataset(str(tmp_path), "train", "label")
+        with caplog.at_level("WARNING", logger="bioamla.ml.training"):
+            _with_eval_split(train, str(tmp_path), "train", "test", "label")
+        assert "never occur in 'train'" in caplog.text and "owl" in caplog.text
+
+        audio = [{"bytes": b"0", "path": "0.wav"}]
+        pd.DataFrame({"audio": audio, "label": [3]}).to_parquet(
+            tmp_path / "test-00000-of-00001.parquet"
+        )
+        with pytest.raises(TrainingError, match="differs between the splits"):
+            _with_eval_split(train, str(tmp_path), "train", "test", "label")
 
     def test_eval_split_errors(self, tmp_path) -> None:
         from bioamla.ml.training import _load_train_dataset, _with_eval_split
@@ -1136,6 +1186,23 @@ class TestTrainAst:
             assert loads == ["train", "test"]
             assert (result.train_rows, result.eval_rows, result.eval_split) == (10, 3, "test")
         assert result.to_dict()["eval_split"] == eval_split
+
+    def test_a_fixed_validation_split_is_reported_by_name(self, tmp_path) -> None:
+        import bioamla.ml.training as training
+        from datasets import DatasetDict
+
+        whole = _real_dataset_dict(tmp_path)
+        fixed = DatasetDict(train=whole["train"], validation=whole["test"])
+        fake_trainer = MagicMock()
+        fake_trainer.state = SimpleNamespace(log_history=[{"eval_accuracy": 0.5}])
+        fake_trainer.accelerator = None
+        with (
+            self._mocks(fake_trainer, tmp_path),
+            patch.object(training, "_load_train_dataset", return_value=(fixed, "category")),
+        ):
+            result = training.train_ast(train_dataset="meta.csv", training_dir=str(tmp_path),
+                                        dataloader_num_workers=1)  # fmt: skip
+        assert (result.eval_split, result.eval_rows) == ("validation", 4)
 
     def test_training_never_forks_this_torch_live_process(self, tmp_path, monkeypatch) -> None:
         """datasets forks its workers and torch's thread pool deadlocks in a forked child

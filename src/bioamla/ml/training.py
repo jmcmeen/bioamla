@@ -198,11 +198,6 @@ def _dataframe_to_ast_dataset(df, label_column):
         ds = Dataset.from_pandas(group[cols], preserve_index=False)
         splits[split_key] = ds
 
-    # The trainer evaluates on the "test" split; if a fixed split provides only
-    # validation, use it as the eval set so the split is still respected.
-    if "test" not in splits and "validation" in splits:
-        splits["test"] = splits.pop("validation")
-
     return DatasetDict(splits), True
 
 
@@ -410,7 +405,7 @@ def _with_eval_split(dataset, train_dataset: str, split: str, eval_split: str, l
         TrainingError: If ``train_dataset`` has fixed splits of its own, ``eval_split`` is
             ``split``, or it can't be loaded.
     """
-    from datasets import DatasetDict
+    from datasets import ClassLabel, DatasetDict
 
     if isinstance(dataset, DatasetDict):
         raise TrainingError(
@@ -418,15 +413,60 @@ def _with_eval_split(dataset, train_dataset: str, split: str, eval_split: str, l
             "evaluated on its own test or validation split, so eval_split "
             "(--eval-split) doesn't apply to it"
         )
+    _check_eval_split(train_dataset, split, eval_split)
+    evaluation, _ = _load_train_dataset(train_dataset, eval_split, label_column)
+    if isinstance(evaluation, DatasetDict):  # not reached: only fixed-split sources give one
+        raise TrainingError(f"Could not load the split {eval_split!r} of {train_dataset}")
+    if label_column not in evaluation.column_names:
+        raise TrainingError(
+            f"The split {eval_split!r} of {train_dataset} has no label column "
+            f"{label_column!r}. Its columns: {evaluation.column_names}"
+        )
+    trained, evaluated = dataset.features[label_column], evaluation.features[label_column]
+    if trained != evaluated:
+        raise TrainingError(
+            f"The label column {label_column!r} differs between the splits {split!r} "
+            f"({trained}) and {eval_split!r} ({evaluated}), so their labels can't be matched"
+        )
+    if not isinstance(trained, ClassLabel):
+        unseen = sorted(
+            {str(v) for v in evaluation[label_column]} - {str(v) for v in dataset[label_column]}
+        )
+        if unseen:
+            logger.warning(
+                f"{len(unseen)} label(s) of the split {eval_split!r} never occur in "
+                f"{split!r}, so the model can't learn them: {', '.join(unseen[:5])}"
+                + (" ..." if len(unseen) > 5 else "")
+            )
+    return DatasetDict(train=dataset, test=evaluation)
+
+
+def _check_eval_split(train_dataset: str, split: str, eval_split: str) -> None:
+    """Refuse an ``eval_split`` that can't be a separate split of ``train_dataset``.
+
+    Only a Hugging Face dataset and a folder of Parquet files have named splits to load
+    one by one. A CSV, a folder of class folders and a single Parquet file would load
+    the same rows again, and the run would evaluate on what it trained on.
+
+    Raises:
+        TrainingError: If ``eval_split`` is ``split``, or ``train_dataset`` is a local
+            source other than a Parquet folder.
+    """
     if eval_split == split:
         raise TrainingError(
             f"eval_split (--eval-split) is the training split {split!r}; name another "
             "split, or leave it out to hold out 20% of the training split"
         )
-    evaluation, _ = _load_train_dataset(train_dataset, eval_split, label_column)
-    if isinstance(evaluation, DatasetDict):  # not reached: only fixed-split sources give one
-        raise TrainingError(f"Could not load the split {eval_split!r} of {train_dataset}")
-    return DatasetDict(train=dataset, test=evaluation)
+    path = Path(train_dataset).expanduser()
+    parquet_folder = (
+        path.is_dir() and not (path / "metadata.csv").exists() and bool(_parquet_files(path))
+    )
+    if path.exists() and not parquet_folder:
+        raise TrainingError(
+            f"eval_split (--eval-split) takes a split of a Hugging Face dataset or a "
+            f"folder of Parquet files; {train_dataset} has no named splits to load "
+            "separately (a CSV's split column chooses its evaluation rows instead)"
+        )
 
 
 def _note_unused_splits(train_dataset: str, used: set[str]) -> None:
@@ -956,6 +996,11 @@ def train_ast(
     )
     if eval_split is not None:
         dataset = _with_eval_split(dataset, train_dataset, split, eval_split, label_column_option)
+    fixed_eval = "test"
+    if isinstance(dataset, DatasetDict) and "test" not in dataset and "validation" in dataset:
+        # Fixed splits with only a validation split: evaluate on it.
+        dataset["test"] = dataset.pop("validation")
+        fixed_eval = "validation"
 
     class_names, label_to_id = _label_ids(dataset, category_label_column)
     num_labels = len(class_names)
@@ -1008,7 +1053,7 @@ def train_ast(
             f"on {len(dataset['test'])} held out from it (20%)"
         )
     else:
-        evaluated_on = eval_split or "test"
+        evaluated_on = eval_split or fixed_eval
         logger.info(
             f"Training on {len(dataset['train'])} rows, evaluating on "
             f"{len(dataset['test'])} rows of split {evaluated_on!r}"
@@ -1016,6 +1061,7 @@ def train_ast(
         if eval_split is not None:
             _note_unused_splits(train_dataset, {split, eval_split})
 
+    train_rows, eval_rows = len(dataset["train"]), len(dataset["test"])
     augment = augmentation is not None
 
     # Multiply training dataset if requested.
@@ -1101,7 +1147,6 @@ def train_ast(
             dataset = dataset.select(rows)
             logger.info(f"  Removed {removed} corrupted files")
 
-    train_rows, eval_rows = len(dataset["train"]), len(dataset["test"])
     feature_extractor.do_normalize = False
 
     if isinstance(dataset, DatasetDict) and "train" in dataset:
