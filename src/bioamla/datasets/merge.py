@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import logging
 import shutil
 from pathlib import Path
@@ -79,7 +80,11 @@ def merge_datasets(
         MergeError: If reading/writing metadata fails.
     """
     from bioamla.common.files import sanitize_filename
-    from bioamla.datasets._metadata import read_metadata_csv, write_metadata_csv
+    from bioamla.datasets._metadata import (
+        read_metadata_csv,
+        refuse_multi_label,
+        write_metadata_csv,
+    )
 
     if not dataset_paths:
         raise InvalidInputError("At least one dataset path must be provided")
@@ -111,6 +116,18 @@ def merge_datasets(
     all_categories: set[str] = set()
 
     output_metadata_path = output_path / metadata_filename
+
+    # Refuse a multi-label folder (as a source or as the output) before copying anything.
+    for metadata_path in [output_metadata_path] + [
+        Path(p) / metadata_filename for p in dataset_paths
+    ]:
+        if metadata_path.exists():
+            try:
+                with open(metadata_path, newline="", encoding="utf-8") as f:
+                    header = next(csv.reader(f), [])
+            except OSError as e:
+                raise MergeError(f"Dataset merge failed: {e}") from e
+            refuse_multi_label(header, "merge", metadata_path)
 
     try:
         if output_metadata_path.exists():

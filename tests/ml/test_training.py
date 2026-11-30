@@ -519,6 +519,37 @@ class TestMultiLabel:
         assert _multi_label_ids(ints, "tags")[0] == ["1", "2", "10"]  # numbers sort as numbers
 
 
+class TestMultiLabelCsv:
+    def test_a_labels_column_is_read_as_lists(self, tmp_path) -> None:
+        from bioamla.ml.training import _load_csv_dataset
+
+        (tmp_path / "m.csv").write_text("file_name,labels\na.wav,wren;jay\nb.wav,\n")
+        ds, column = _load_csv_dataset(tmp_path / "m.csv", "category")
+        assert column == "labels" and list(ds["labels"]) == [["wren", "jay"], []]
+
+    def test_a_single_label_column_wins_over_labels(self, tmp_path) -> None:
+        from bioamla.ml.training import _load_csv_dataset
+
+        (tmp_path / "m.csv").write_text("file_name,category,labels\na.wav,dog,free text\n")
+        ds, column = _load_csv_dataset(tmp_path / "m.csv", "category")
+        assert column == "category" and list(ds["category"]) == ["dog"]
+
+    def test_labels_are_read_as_text(self, tmp_path) -> None:
+        from bioamla.ml.training import _load_csv_dataset
+
+        # pandas would read 1 as 1.0 and NA as missing.
+        (tmp_path / "m.csv").write_text("file_name,labels\na.wav,1\nb.wav,\nc.wav,NA\n")
+        ds, _ = _load_csv_dataset(tmp_path / "m.csv", "category")
+        assert list(ds["labels"]) == [["1"], [], ["NA"]]
+
+    def test_a_labels_column_named_explicitly_is_single_label(self, tmp_path) -> None:
+        from bioamla.ml.training import _load_csv_dataset
+
+        (tmp_path / "m.csv").write_text("file_name,labels\na.wav,wren\nb.wav,jay\n")
+        ds, column = _load_csv_dataset(tmp_path / "m.csv", "labels")
+        assert column == "labels" and list(ds["labels"]) == ["wren", "jay"]
+
+
 class TestLabelIds:
     """Class names and label ids for a dataset's label column (#380)."""
 

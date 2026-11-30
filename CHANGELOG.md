@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- `catalogs hf pull-dataset` pulls a multi-label dataset instead of refusing its list-valued
+  label column: the clips go into one folder (a clip can have several labels or none) and
+  `metadata.csv` gets a `labels` column with each clip's labels joined with `;`, empty for a
+  clip with no event. `models ast train` on that folder reads the column back as lists and
+  trains multi-label (a CSV's `labels` column is used only when it has no single-label column;
+  one named with `--label-column labels` is still read one label per row). A label
+  containing `;`, or a pull where every clip's list is empty, is refused before any clip is
+  written, and `dataset partition` and `merge` refuse a multi-label folder (as a source or as
+  merge's output) before touching any file, since they sort clips by one label (#426).
+
 ## [0.5.20] - 2026-11-30
 
 ### Added
