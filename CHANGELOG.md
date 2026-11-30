@@ -15,7 +15,12 @@ All notable changes to this project are documented here. The format is based on
   `licence`, `attr_lic`) is written as `license`, the recordist or author as `attribution`, a URL
   as `attr_url` and the source collection as `source`, the names `dataset stats`, the license and
   attribution files and the dataset card read. Xeno-canto's protocol-relative license URLs
-  (`//creativecommons.org/...`) get `https:`. Coordinates are still not copied (#407).
+  (`//creativecommons.org/...`) get `https:`. The copied values are made one line of inert text
+  (newlines collapsed, lists joined with `; `, capped at 500 characters, and a leading `=`, `+`,
+  `-` or `@` escaped so a spreadsheet doesn't run it). Coordinates are still not copied (#407).
+- A redacted dataset push (`--coordinates round` or `strip`) no longer vouches for a table whose
+  values carry coordinates as URL query parameters (`?lat=35.12&lon=-83.45`), which the
+  number-pair check missed.
 
 ## [0.5.9] - 2026-11-30
 

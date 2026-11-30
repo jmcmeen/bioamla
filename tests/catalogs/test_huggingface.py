@@ -292,6 +292,20 @@ class TestPullDatasetProvenance:
         assert records["wren"]["attr_id"] == "Ann Smith"
         assert records["wren"]["attr_lic"].endswith("by-nc-sa/4.0/")
 
+    def test_provenance_values_are_made_inert(self) -> None:
+        from bioamla.catalogs.huggingface import _provenance_value
+
+        assert _provenance_value('=HYPERLINK("http://x")').startswith("'=")
+        assert _provenance_value("@SUM(A1)") == "'@SUM(A1)"
+        assert _provenance_value("Ann\n# Injected heading\n---") == "Ann # Injected heading ---"
+        assert _provenance_value(["Ann", None, "Bo"]) == "Ann; Bo"
+        assert _provenance_value([]) == ""
+        assert _provenance_value({"k": 1}) == '{"k": 1}'
+        assert len(_provenance_value("x" * 2000)) == 500
+        assert _provenance_value("//creativecommons.org/publicdomain/zero/1.0/").startswith(
+            "https://"
+        )
+
     def test_no_provenance_columns_no_extra_fields(self, tmp_path, monkeypatch) -> None:
         import csv
 

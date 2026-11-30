@@ -350,6 +350,18 @@ class TestPushDatasetCliCoordinates:
 class TestUnredactedLocationFiles:
     """A redacted push vouches only for what it redacts or knows carries no location."""
 
+    def test_a_coordinate_query_in_a_url_is_not_vouched_for(self, tmp_path) -> None:
+        from bioamla.datasets import unredacted_location_files
+
+        (tmp_path / "metadata.csv").write_text(
+            "file_name,label,attr_url\na.wav,wren,https://ex.org/obs?lat=35.1234&lon=-83.4567\n"
+        )
+        assert unredacted_location_files(tmp_path) == ["metadata.csv"]
+        (tmp_path / "metadata.csv").write_text(
+            "file_name,label,attr_url\na.wav,wren,https://xeno-canto.org/123?latest=1\n"
+        )
+        assert unredacted_location_files(tmp_path) == []
+
     def test_lists_everything_it_cant_vouch_for(self, tmp_path) -> None:
         from bioamla.datasets import unredacted_location_files
 

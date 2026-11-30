@@ -11,6 +11,7 @@ Upload/download failures raise :class:`~bioamla.exceptions.CatalogError`; a
 missing path or unusable dataset raises :class:`~bioamla.exceptions.InvalidInputError`.
 """
 
+import json
 import logging
 import math
 import re
@@ -549,15 +550,32 @@ def _provenance_columns(features: Any, used: set[str]) -> dict[str, str]:
     return found
 
 
+_PROVENANCE_MAX_CHARS = 500
+
+
 def _provenance_value(value: Any) -> str:
-    """A provenance cell as text: empty for a missing value, and a protocol-relative
-    URL (``//creativecommons.org/...``, as Xeno-canto writes licenses) made ``https:``."""
+    """A provenance cell as one line of plain text.
+
+    The values come from someone else's dataset and end up in metadata.csv, the
+    attribution file and the dataset card, so they're made inert there: a list is
+    joined with ``"; "``, a missing value is empty, whitespace (newlines included) is
+    collapsed to single spaces, the text is capped at 500 characters, and a value that
+    a spreadsheet would run as a formula (starting ``=``, ``+``, ``-`` or ``@``) gets a
+    leading ``'``. A protocol-relative URL (``//creativecommons.org/...``, as Xeno-canto
+    writes licenses) is made ``https:``.
+    """
+    if isinstance(value, list | tuple):
+        value = "; ".join(_provenance_value(item) for item in value if item is not None)
+    elif isinstance(value, dict):
+        value = json.dumps(value, ensure_ascii=False, default=str)
     if value is None:
         return ""
-    text = str(value).strip()
+    text = " ".join(str(value).split())[:_PROVENANCE_MAX_CHARS]
     if text.lower() in ("none", "nan"):
         return ""
-    return "https:" + text if text.startswith("//") else text
+    if text.startswith("//"):
+        return "https:" + text
+    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
 
 
 def _label_to_str(value: Any, feature: Any) -> str:
@@ -609,8 +627,9 @@ def pull_dataset(
     Per-row provenance is carried into ``metadata.csv`` when the dataset has it: a
     license column (``license``, ``licence``, ``attr_lic``) as ``license``, the
     recordist or author as ``attribution``, a URL as ``attr_url`` and the source
-    collection as ``source``, the columns bioamla's license tooling reads. Xeno-canto's
-    protocol-relative license URLs (``//creativecommons.org/...``) get ``https:``.
+    collection as ``source``, the columns bioamla's license tooling reads, each made one
+    line of inert text (see :func:`_provenance_value`). Xeno-canto's protocol-relative
+    license URLs (``//creativecommons.org/...``) get ``https:``.
 
     Rows with no label (null, NaN, empty, or ClassLabel's ``-1``; a ``-1`` in a plain
     integer column is a label) are left out, counted in
