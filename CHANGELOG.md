@@ -22,7 +22,10 @@ All notable changes to this project are documented here. The format is based on
   joined with `;`): each label counts the clips holding it, and the clips with none are
   reported. They found no labels in it. The card says the dataset is multi-label, and its
   total is the number of clips listed in `metadata.csv` (the manifest keeps it as
-  `total_files`), not the sum of the label counts (#430).
+  `total_files`), not the sum of the label counts; for a single-label dataset that now
+  includes rows with an empty label, which the total left out. A `dataset.json` written by
+  `dataset manifest` before this still describes the folder without its labels: run
+  `dataset manifest` again (#430).
 
 ## [0.5.23] - 2026-11-30
 

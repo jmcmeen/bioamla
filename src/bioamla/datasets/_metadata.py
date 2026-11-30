@@ -289,7 +289,8 @@ def row_labels(row: dict[str, Any], multi_label: bool) -> list[str]:
     """A metadata row's labels: its ``label`` (or ``category``), or, in a multi-label
     CSV, the ``;``-separated ``labels`` (none for a clip with no event)."""
     if multi_label:
-        return [part.strip() for part in (row.get("labels") or "").split(";") if part.strip()]
+        parts = (part.strip() for part in (row.get("labels") or "").split(";"))
+        return list(dict.fromkeys(part for part in parts if part))  # once each, in order
     single = row.get("label") or row.get("category")
     return [single] if single else []
 

@@ -104,3 +104,22 @@ def test_an_older_manifest_without_the_counts_still_reports_files() -> None:
 
     old = DatasetManifest.from_dict({"class_counts": {"a": 2, "b": 3}})
     assert old.file_count == 5 and not old.multi_label
+
+
+def test_a_repeated_label_counts_its_clip_once(tmp_path) -> None:
+    from bioamla.datasets import get_dataset_stats
+
+    (tmp_path / "metadata.csv").write_text("file_name,labels\na.wav,jay;jay\n")
+    assert get_dataset_stats(str(tmp_path))["categories"] == {"jay": 1}
+
+
+def test_a_single_label_cards_total_includes_unlabeled_rows(tmp_path) -> None:
+    from bioamla.datasets import build_dataset_card, build_manifest_from_metadata
+
+    (tmp_path / "metadata.csv").write_text("file_name,label\na.wav,wren\nb.wav,\nc.wav,jay\n")
+    manifest = build_manifest_from_metadata(str(tmp_path))
+    assert not manifest.multi_label and manifest.unlabeled == 1
+    assert manifest.class_counts == {"wren": 1, "jay": 1}
+    card = build_dataset_card(manifest)
+    assert "**Total clips/files:** 3" in card and "Multi-label" not in card
+    assert "| label | id | count |" in card

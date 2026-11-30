@@ -61,7 +61,7 @@ class DatasetManifest:
     #: A multi-label dataset (a ``labels`` column): a clip holds several labels or none,
     #: so ``class_counts`` counts clips per label and doesn't sum to the clip count.
     multi_label: bool = False
-    #: Clips with no label (a multi-label dataset's clips with no event).
+    #: Clips or files with no label (in a multi-label dataset, the clips with no event).
     unlabeled: int = 0
     #: Clips or files listed in metadata.csv (0 in manifests written before it was kept).
     total_files: int = 0
