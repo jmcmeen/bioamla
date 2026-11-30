@@ -13,6 +13,15 @@ All notable changes to this project are documented here. The format is based on
   `batch_generate_spectrograms()`). They always ran `auto`, which imports torch to look for a
   CUDA GPU; `librosa` draws on the CPU without importing it (#400).
 
+## [0.5.13] - 2026-11-30
+
+### Fixed
+
+- `models ast train` on a folder whose only split is `test` or `validation` (as `catalogs hf
+  pull-dataset --split test` writes) trains on that split with 20% held out, and says so in a
+  warning. It failed with `Expected DatasetDict with 'train' split`. Several splits with none
+  called `train` are refused with a message naming them (#413).
+
 ## [0.5.12] - 2026-11-30
 
 ### Fixed
@@ -1510,7 +1519,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.12...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.13...HEAD
+[0.5.13]: https://github.com/jmcmeen/bioamla/compare/v0.5.12...v0.5.13
 [0.5.12]: https://github.com/jmcmeen/bioamla/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/jmcmeen/bioamla/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/jmcmeen/bioamla/compare/v0.5.9...v0.5.10
