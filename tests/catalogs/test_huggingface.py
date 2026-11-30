@@ -486,6 +486,10 @@ class TestLoadHubDataset:
         "NBP/train-00000-of-00001.parquet",
         "INCT4/INCT4_20190101_000000.wav",
         "INCT4/INCT4_20190101_001500.WAV",
+        "INCT4/selections_1.txt",
+        "INCT4/selections_2.txt",
+        "INCT4/selections_3.txt",
+        "INCT41/other.wav",
         "INCT17/night/rec.flac",
         "docs/readme.txt",
     ]
@@ -562,11 +566,23 @@ class TestLoadHubDataset:
         ):
             hf.load_hub_dataset("user/ds", "HSN", split="validation")
 
-    def test_a_folder_of_audio_files_loads_with_data_dir(self, hub) -> None:
+    def test_a_folder_of_audio_files_loads_with_audiofolder(self, hub) -> None:
         assert hf.load_hub_dataset("user/ds", "INCT4", split="train") == "DS"
-        assert hub[-1] == ("user/ds", None, {"data_dir": "INCT4", "split": "train"})
+        builder, _, kwargs = hub[-1]
+        assert builder == "audiofolder"  # by name, though .txt files outnumber the audio
+        assert kwargs == {
+            "data_files": {
+                "train": [
+                    "hf://datasets/user/ds/INCT4/INCT4_20190101_000000.wav",
+                    "hf://datasets/user/ds/INCT4/INCT4_20190101_001500.WAV",
+                ]
+            },
+            "split": "train",
+        }  # INCT41/ is another folder
         hf.load_hub_dataset("user/ds", "INCT17/")  # audio in a subfolder; trailing slash
-        assert hub[-1] == ("user/ds", None, {"data_dir": "INCT17", "split": None})
+        assert hub[-1][2]["data_files"] == {
+            "train": ["hf://datasets/user/ds/INCT17/night/rec.flac"]
+        }
 
     def test_a_folder_without_audio_or_parquet_keeps_the_datasets_error(self, hub) -> None:
         with pytest.raises(ValueError, match="BuilderConfig 'docs' not found"):

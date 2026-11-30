@@ -62,7 +62,9 @@ def parquet_split_name(filename: str) -> str:
     return shard["split"] if shard else stem
 
 
-def _subset_folder_files(repo_id: str, folder: str, split: str | None) -> dict[str, list[str]]:
+def _subset_folder_files(
+    repo_id: str, folder: str, split: str | None, names: list[str] | None = None
+) -> dict[str, list[str]]:
     """The Parquet files in ``folder`` of the dataset repo ``repo_id``, by split: all its
     splits, or only those ``split`` names (a split, or a ``datasets`` split expression
     such as ``train[:100]`` or ``train+test``). Empty when the repo has no such folder
@@ -73,7 +75,9 @@ def _subset_folder_files(repo_id: str, folder: str, split: str | None) -> dict[s
     """
     prefix = folder.strip("/") + "/"
     splits: dict[str, list[str]] = {}
-    for name in sorted(_get_hf_api().list_repo_files(repo_id, repo_type="dataset")):
+    if names is None:
+        names = _get_hf_api().list_repo_files(repo_id, repo_type="dataset")
+    for name in sorted(names):
         if name.startswith(prefix) and "/" not in name[len(prefix) :] and name.endswith(".parquet"):
             splits.setdefault(parquet_split_name(name), []).append(name)
     if split is None or not splits:
@@ -88,16 +92,14 @@ def _subset_folder_files(repo_id: str, folder: str, split: str | None) -> dict[s
     return {name: splits[name] for name in wanted}
 
 
-_AUDIO_SUFFIXES = (".wav", ".flac", ".mp3", ".ogg", ".opus", ".m4a", ".aiff", ".aif")
+# Audio files datasets' audiofolder builder reads.
+_AUDIO_SUFFIXES = (".wav", ".flac", ".mp3", ".ogg", ".opus", ".aiff")
 
 
-def _subset_folder_has_audio(repo_id: str, folder: str) -> bool:
-    """Whether ``folder`` of the dataset repo ``repo_id`` holds audio files (at any depth)."""
+def _subset_folder_audio(names: list[str], folder: str) -> list[str]:
+    """The audio files under ``folder`` (at any depth) among a repo's file ``names``."""
     prefix = folder.strip("/") + "/"
-    return any(
-        name.startswith(prefix) and name.lower().endswith(_AUDIO_SUFFIXES)
-        for name in _get_hf_api().list_repo_files(repo_id, repo_type="dataset")
-    )
+    return sorted(n for n in names if n.startswith(prefix) and n.lower().endswith(_AUDIO_SUFFIXES))
 
 
 def load_hub_dataset(repo_id: str, config: str | None = None, *, split: str | None = None) -> Any:
@@ -146,16 +148,21 @@ def load_hub_dataset(repo_id: str, config: str | None = None, *, split: str | No
         # "BuilderConfig 'HSN' not found. Available: ['default']"
         if config is None or "BuilderConfig" not in str(e):
             raise
-        data_files = _subset_folder_files(repo_id, config, split)
+        names = _get_hf_api().list_repo_files(repo_id, repo_type="dataset")
+        data_files = _subset_folder_files(repo_id, config, split, names)
         if data_files:
             logger.info(f"{repo_id} has no config {config!r}; loading its folder {config}/")
             return load_dataset(repo_id, data_files=data_files, split=split)
-        if not _subset_folder_has_audio(repo_id, config):
+        audio = _subset_folder_audio(names, config)
+        if not audio:
             raise
-        # A folder of audio files (one per site, say): datasets' audiofolder builder
-        # reads it, and data_dir keeps the download to that folder.
+        # A folder of audio files (one per site, say), read with the audiofolder builder
+        # by name: left to choose, datasets picks the builder by the folder's most common
+        # file type, which may be the selection tables beside the recordings. Only these
+        # files are downloaded (all of them, even for a sliced split).
         logger.info(f"{repo_id} has no config {config!r}; loading the audio in {config}/")
-        return load_dataset(repo_id, data_dir=config.strip("/"), split=split)
+        files = [f"hf://datasets/{repo_id}/{name}" for name in audio]
+        return load_dataset("audiofolder", data_files={"train": files}, split=split)
 
 
 def _get_folder_size(path: str, limit: int | None = None) -> int:
