@@ -151,7 +151,7 @@ def _cell(text: str) -> str:
 def _link_target(url: str) -> str:
     """A Markdown link target for ``url``: as it is, or in angle brackets when it holds
     a space or a parenthesis that would end the link early."""
-    url = _cell(url).replace(">", "%3E")
+    url = _cell(url).replace("\\", "%5C").replace("<", "%3C").replace(">", "%3E")
     return f"<{url}>" if any(c in url for c in " ()") else url
 
 

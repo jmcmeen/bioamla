@@ -301,6 +301,7 @@ class TestPullDatasetProvenance:
         assert _provenance_value("\t=1+1") == "'=1+1"  # whitespace collapsed first
         assert _provenance_value("-2+3+cmd|' /C calc'!A0").startswith("'-2+3")
         assert _provenance_value("+1 555 0100") == "'+1 555 0100"
+        assert _provenance_value("+\u0661\u0662").startswith("'")  # non-ASCII digits
         for plain in ("-", "-1", "+2.5", "Ann"):  # left as they are
             assert _provenance_value(plain) == plain
         assert _provenance_value("Ann\n# Injected heading\n---") == "Ann # Injected heading ---"

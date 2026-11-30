@@ -578,7 +578,7 @@ def _provenance_value(value: Any) -> str:
     return "'" + text if _runs_as_formula(text) else text
 
 
-_PLAIN_NUMBER = re.compile(r"[+-]?\d+(\.\d+)?")
+_PLAIN_NUMBER = re.compile(r"[+-]?\d+(\.\d+)?", re.ASCII)
 
 
 def _runs_as_formula(text: str) -> bool:
