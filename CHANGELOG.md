@@ -14,6 +14,16 @@ All notable changes to this project are documented here. The format is based on
   `"scipy"` used to run silently as `"auto"`, which imports torch to look for a GPU. The
   `backend` parameters are typed as those three literals (#396).
 
+## [0.5.5] - 2026-11-30
+
+### Fixed
+
+- The Python 3.14 CI job no longer dies at random with `Illegal instruction`. The lockfile had
+  `numpy-minmax` 0.5.0 (an `audiomentations` dependency), which has no 3.14 wheel; its source
+  build targets AVX-512, so it crashed on runners whose CPUs lack it. The lock now has 0.6.0,
+  which ships 3.14 wheels, and a uv constraint keeps it there. `numpy-rms` moves to 0.7.0 for
+  the same reason, so 3.14 builds nothing from source (#394).
+
 ## [0.5.4] - 2026-11-29
 
 ### Added
@@ -1406,7 +1416,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/jmcmeen/bioamla/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/jmcmeen/bioamla/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/jmcmeen/bioamla/compare/v0.5.2...v0.5.3
 [0.5.0]: https://github.com/jmcmeen/bioamla/compare/v0.4.5...v0.5.0
