@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.9] - 2026-11-30
+
 ### Fixed
 
 - Training no longer needs the network for its metrics. It loaded accuracy, precision and
@@ -1452,7 +1454,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.8...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.9...HEAD
+[0.5.9]: https://github.com/jmcmeen/bioamla/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/jmcmeen/bioamla/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/jmcmeen/bioamla/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/jmcmeen/bioamla/compare/v0.5.5...v0.5.6
