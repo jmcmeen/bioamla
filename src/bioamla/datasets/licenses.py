@@ -142,6 +142,19 @@ def _generate_license_file(
     }
 
 
+def _cell(text: str) -> str:
+    """Text for one Markdown table cell: on one line, with ``|`` escaped so it can't
+    split the row."""
+    return " ".join(str(text).split()).replace("|", "\\|")
+
+
+def _link_target(url: str) -> str:
+    """A Markdown link target for ``url``: as it is, or in angle brackets when it holds
+    a space or a parenthesis that would end the link early."""
+    url = _cell(url).replace(">", "%3E")
+    return f"<{url}>" if any(c in url for c in " ()") else url
+
+
 def _build_attributions_markdown(
     attributions: list[dict[str, str]], template_content: str = ""
 ) -> str:
@@ -173,10 +186,10 @@ def _build_attributions_markdown(
         lines.append("|---|---|---|---|")
         for attr in groups[(source, lic)]:
             url = attr.get("attr_url") or ""
-            url_cell = f"[link]({url})" if url else ""
+            url_cell = f"[link]({_link_target(url)})" if url else ""
             lines.append(
-                f"| {attr['file_name']} | {attr.get('attr_id') or ''} | "
-                f"{attr.get('attr_lic') or ''} | {url_cell} |"
+                f"| {_cell(attr['file_name'])} | {_cell(attr.get('attr_id') or '')} | "
+                f"{_cell(attr.get('attr_lic') or '')} | {url_cell} |"
             )
         lines.append("")
 

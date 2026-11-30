@@ -308,9 +308,10 @@ def _table_may_hold_location(path: Path) -> bool:
     )
 
 
-# A URL query parameter naming a coordinate (``?lat=35.12&lon=-83.45``), which the
+# A URL query or fragment parameter naming a coordinate (``?lat=35.12&lon=-83.45``,
+# ``#lat=35.12``), which the
 # number-pair check doesn't see.
-_COORDINATE_QUERY = re.compile(r"[?&;](lat|lon|lng|long|latitude|longitude)=", re.IGNORECASE)
+_COORDINATE_QUERY = re.compile(r"[?&;#](lat|lon|lng|long|latitude|longitude)=", re.IGNORECASE)
 
 
 def unredacted_location_files(dataset_dir: str | Path, *, card: bool = False) -> list[str]:

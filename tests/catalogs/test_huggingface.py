@@ -297,6 +297,10 @@ class TestPullDatasetProvenance:
 
         assert _provenance_value('=HYPERLINK("http://x")').startswith("'=")
         assert _provenance_value("@SUM(A1)") == "'@SUM(A1)"
+        assert _provenance_value("-cmd|' /C calc'!A0") == "'-cmd|' /C calc'!A0"
+        assert _provenance_value("\t=1+1") == "'=1+1"  # whitespace collapsed first
+        for plain in ("-", "-1", "+1 555 0100", "Ann"):  # left as they are
+            assert _provenance_value(plain) == plain
         assert _provenance_value("Ann\n# Injected heading\n---") == "Ann # Injected heading ---"
         assert _provenance_value(["Ann", None, "Bo"]) == "Ann; Bo"
         assert _provenance_value([]) == ""

@@ -560,8 +560,8 @@ def _provenance_value(value: Any) -> str:
     attribution file and the dataset card, so they're made inert there: a list is
     joined with ``"; "``, a missing value is empty, whitespace (newlines included) is
     collapsed to single spaces, the text is capped at 500 characters, and a value that
-    a spreadsheet would run as a formula (starting ``=``, ``+``, ``-`` or ``@``) gets a
-    leading ``'``. A protocol-relative URL (``//creativecommons.org/...``, as Xeno-canto
+    a spreadsheet would run as a formula (see :func:`_runs_as_formula`) gets a leading
+    ``'``. A protocol-relative URL (``//creativecommons.org/...``, as Xeno-canto
     writes licenses) is made ``https:``.
     """
     if isinstance(value, list | tuple):
@@ -575,7 +575,16 @@ def _provenance_value(value: Any) -> str:
         return ""
     if text.startswith("//"):
         return "https:" + text
-    return "'" + text if text[:1] in ("=", "+", "-", "@") else text
+    return "'" + text if _runs_as_formula(text) else text
+
+
+def _runs_as_formula(text: str) -> bool:
+    """Whether a spreadsheet would read ``text`` as a formula: it starts with ``=`` or
+    ``@``, or with ``+``/``-`` followed by something other than a digit or a space (so
+    ``-``, ``-1`` and ``+1 555`` stay as they are)."""
+    if text[:1] in ("=", "@"):
+        return True
+    return text[:1] in ("+", "-") and len(text) > 1 and not (text[1].isdigit() or text[1] == " ")
 
 
 def _label_to_str(value: Any, feature: Any) -> str:

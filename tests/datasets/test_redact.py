@@ -361,6 +361,10 @@ class TestUnredactedLocationFiles:
             "file_name,label,attr_url\na.wav,wren,https://xeno-canto.org/123?latest=1\n"
         )
         assert unredacted_location_files(tmp_path) == []
+        (tmp_path / "metadata.csv").write_text(
+            "file_name,label,attr_url\na.wav,wren,https://ex.org/map#lat=35.12\n"
+        )
+        assert unredacted_location_files(tmp_path) == ["metadata.csv"]
 
     def test_lists_everything_it_cant_vouch_for(self, tmp_path) -> None:
         from bioamla.datasets import unredacted_location_files
@@ -961,3 +965,23 @@ class TestCheckDatasetPush:
         assert "README.md" in plan.unvouched  # no card replaces it
         with pytest.raises(DatasetError):
             check_dataset_push(tmp_path, coordinates="round", license="cc0-1.0")
+
+
+def test_attribution_cells_cannot_break_the_table() -> None:
+    from bioamla.datasets.licenses import _build_attributions_markdown
+
+    md = _build_attributions_markdown(
+        [
+            {
+                "file_name": "a.wav",
+                "attr_id": "Ann | Bo",
+                "attr_lic": "CC BY 4.0",
+                "attr_url": "https://ex.org/a (b)>c",
+                "source": "xc",
+            }
+        ]
+    )
+    row = next(line for line in md.splitlines() if line.startswith("| a.wav"))
+    assert "Ann \\| Bo" in row
+    assert "[link](<https://ex.org/a (b)%3Ec>)" in row
+    assert row.count(" | ") == 3  # still four cells
