@@ -423,16 +423,14 @@ def _with_eval_split(dataset, train_dataset: str, split: str, eval_split: str, l
             f"{label_column!r}. Its columns: {evaluation.column_names}"
         )
     trained, evaluated = dataset.features[label_column], evaluation.features[label_column]
-    if trained != evaluated:
-        if not _same_label_kind(trained, evaluated):
-            raise TrainingError(
-                f"The label column {label_column!r} differs between the splits {split!r} "
-                f"({trained}) and {eval_split!r} ({evaluated}), so their labels can't be "
-                "matched"
-            )
-        # The same kind stored differently (string and large_string, int64 and int32,
-        # as shards written by different tools are): match the training split's type.
-        evaluation = evaluation.cast_column(label_column, trained)
+    # The same kind stored differently (string and large_string, int64 and int32, as
+    # shards written by different tools are) needs nothing: labels are matched by their
+    # Python value, and a cast would rewrite the whole split, audio included.
+    if trained != evaluated and not _same_label_kind(trained, evaluated):
+        raise TrainingError(
+            f"The label column {label_column!r} differs between the splits {split!r} "
+            f"({trained}) and {eval_split!r} ({evaluated}), so their labels can't be matched"
+        )
     if not isinstance(trained, ClassLabel):
         unseen = sorted(
             {str(v) for v in evaluation[label_column]} - {str(v) for v in dataset[label_column]}

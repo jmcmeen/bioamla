@@ -672,7 +672,7 @@ class TestLoadTrainDatasetRouting:
         import pyarrow as pa
         import pyarrow.parquet as pq
 
-        from bioamla.ml.training import _load_train_dataset, _with_eval_split
+        from bioamla.ml.training import _label_ids, _load_train_dataset, _with_eval_split
 
         _write_parquet(tmp_path / "train-00000-of-00001.parquet", ["frog", "bird"])
         audio = pa.array([{"bytes": b"0", "path": "0.wav"}])
@@ -680,8 +680,9 @@ class TestLoadTrainDatasetRouting:
         pq.write_table(table, tmp_path / "test-00000-of-00001.parquet")
         train, _ = _load_train_dataset(str(tmp_path), "train", "label")
         both = _with_eval_split(train, str(tmp_path), "train", "test", "label")
-        assert both["test"].features["label"] == both["train"].features["label"]
         assert both["test"]["label"] == ["frog"]
+        class_names, label_to_id = _label_ids(both, "label")
+        assert label_to_id[both["test"]["label"][0]] == class_names.index("frog")
 
     def test_label_kinds(self) -> None:
         from bioamla.ml.training import _same_label_kind
