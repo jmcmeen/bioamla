@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- `catalogs hf pull-dataset` keeps each row's license and attribution. It wrote only
+  `file_name`, `label`, `target` and `split`, so a pulled dataset lost the per-recording licenses
+  (BirdSet HSN has seven Creative Commons licenses, attribution and share-alike among them) and
+  anything built and published from it carried no attribution. A license column (`license`,
+  `licence`, `attr_lic`) is written as `license`, the recordist or author as `attribution`, a URL
+  as `attr_url` and the source collection as `source`, the names `dataset stats`, the license and
+  attribution files and the dataset card read. Xeno-canto's protocol-relative license URLs
+  (`//creativecommons.org/...`) get `https:`. Coordinates are still not copied (#407).
+
 ## [0.5.9] - 2026-11-30
 
 ### Fixed

@@ -241,6 +241,68 @@ class TestPullDatasetLabels:
         assert result.skipped_unlabeled == {}
 
 
+@pytest.mark.usefixtures("requires_torchcodec")
+class TestPullDatasetProvenance:
+    def test_license_and_attribution_columns_are_carried(self, tmp_path, monkeypatch) -> None:
+        import csv
+
+        import numpy as np
+
+        import datasets as hfds
+        from datasets import Audio, Dataset, Features, Value
+
+        clip = {"array": np.zeros(1600, dtype=np.float32), "sampling_rate": 16000}
+        ds = Dataset.from_dict(
+            {
+                "recording": [dict(clip, path="a.wav"), dict(clip, path="b.wav")],
+                "species": ["wren", "jay"],
+                "License": ["//creativecommons.org/licenses/by-nc-sa/4.0/", None],
+                "recordist": ["Ann Smith", "Bo Lee"],
+                "url": ["https://xeno-canto.org/1", "https://xeno-canto.org/2"],
+                "lat": [35.1, 35.2],
+            },
+            features=Features(
+                {
+                    "recording": Audio(sampling_rate=16000),
+                    "species": Value("string"),
+                    "License": Value("string"),
+                    "recordist": Value("string"),
+                    "url": Value("string"),
+                    "lat": Value("float64"),
+                }
+            ),
+        )
+        monkeypatch.setattr(hfds, "load_dataset", lambda *a, **k: ds)
+        result = hf.pull_dataset(
+            "user/ds", str(tmp_path / "out"), split="train", label_column="species"
+        )
+        with open(result.metadata_file, newline="") as f:
+            rows = {r["label"]: r for r in csv.DictReader(f)}
+        assert rows["wren"]["license"] == "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+        assert rows["jay"]["license"] == ""  # a missing license stays empty
+        assert rows["wren"]["attribution"] == "Ann Smith"
+        assert rows["jay"]["attr_url"] == "https://xeno-canto.org/2"
+        assert "lat" not in rows["wren"] and "latitude" not in rows["wren"]  # not copied
+
+        from bioamla.datasets.licenses import _parse_license_csv
+
+        records = {
+            r["file_name"].split("/")[0]: r for r in _parse_license_csv(result.metadata_file)
+        }
+        assert records["wren"]["attr_id"] == "Ann Smith"
+        assert records["wren"]["attr_lic"].endswith("by-nc-sa/4.0/")
+
+    def test_no_provenance_columns_no_extra_fields(self, tmp_path, monkeypatch) -> None:
+        import csv
+
+        import datasets as hfds
+
+        monkeypatch.setattr(hfds, "load_dataset", lambda *a, **k: _tiny_audio_dataset())
+        result = hf.pull_dataset("user/ds", str(tmp_path / "out"), split="train")
+        with open(result.metadata_file, newline="") as f:
+            assert csv.DictReader(f).fieldnames == ["file_name", "label", "target", "split"]
+
+
 class _FakeRepo:
     def __init__(self, repo_id, repo_type, size):
         self.repo_id = repo_id
