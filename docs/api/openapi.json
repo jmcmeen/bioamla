@@ -11859,6 +11859,11 @@
             "type": "boolean",
             "title": "Fp16",
             "default": false
+          },
+          "threshold": {
+            "type": "number",
+            "title": "Threshold",
+            "default": 0.5
           }
         },
         "additionalProperties": false,
@@ -11868,7 +11873,7 @@
           "ground_truth"
         ],
         "title": "EvaluateRequest",
-        "description": "Evaluate an AST model on a folder of audio.\n\nAttributes:\n    path: The audio folder.\n    ground_truth: CSV of file names and true labels.\n    model_path: The model (Hugging Face ID or local path).\n    output: Where to save the report.\n    output_format: ``txt``, ``json`` or ``csv``.\n    file_column: The ground truth's file-name column.\n    label_column: Its label column.\n    resample_freq: The model's sample rate.\n    batch_size: Inference batch size.\n    fp16: Half-precision inference."
+        "description": "Evaluate an AST model on a folder of audio.\n\nAttributes:\n    path: The audio folder.\n    ground_truth: CSV of file names and true labels.\n    model_path: The model (Hugging Face ID or local path).\n    output: Where to save the report.\n    output_format: ``txt``, ``json`` or ``csv``.\n    file_column: The ground truth's file-name column.\n    label_column: Its label column.\n    resample_freq: The model's sample rate.\n    batch_size: Inference batch size.\n    fp16: Half-precision inference.\n    threshold: For a multi-label model, the score at which a class counts as\n        predicted for the F1 scores."
       },
       "ExportSchemasRequest": {
         "properties": {

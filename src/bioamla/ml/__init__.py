@@ -41,6 +41,7 @@ os.environ.setdefault("HF_DEACTIVATE_ASYNC_LOAD", "1")
 
 from bioamla.ml.ast import (
     InferenceConfig,
+    ast_logits_batch,
     ast_predict,
     ast_predict_batch,
     extract_features,
@@ -166,6 +167,7 @@ __all__ = [
     "ASTModel",
     "InferenceConfig",
     "ast_predict",
+    "ast_logits_batch",
     "ast_predict_batch",
     "extract_features",
     "get_cached_feature_extractor",

@@ -285,6 +285,35 @@ def ast_predict_batch(
         raise ModelError(f"AST batch prediction failed: {e}") from e
 
 
+def ast_logits_batch(
+    input_values: "torch.Tensor", model: "AutoModelForAudioClassification"
+) -> list[list[float]]:
+    """
+    Run an AST model on a batch of preprocessed features and return its raw scores.
+
+    Unlike :func:`ast_predict_batch`, this works for a multi-label model too: each
+    row holds one logit per class, in ``model.config.id2label`` order.
+
+    Args:
+        input_values: Batched preprocessed audio features.
+        model: The AST model to use.
+
+    Returns:
+        One list of logits per item in the batch.
+
+    Raises:
+        ModelError: If inference fails.
+    """
+    torch = _require_torch()
+    try:
+        input_values = _on_model_device(input_values, model, torch)
+        with torch.inference_mode():
+            outputs = model(input_values)
+        return outputs.logits.float().cpu().tolist()
+    except Exception as e:
+        raise ModelError(f"AST batch inference failed: {e}") from e
+
+
 def wav_ast_inference(wave_path: str, model_path: str, sample_rate: int) -> str:
     """
     Run AST inference on a single audio file and return one prediction.

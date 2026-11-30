@@ -123,7 +123,8 @@ class TestLoadGroundTruth:
     def test_keyed_by_basename(self, tmp_path) -> None:
         csv = tmp_path / "gt.csv"
         csv.write_text("file_name,label\nsub/a.wav,frog\nb.wav,bird\n")
-        gt = _load_ground_truth(str(csv), "file_name", "label")
+        gt, column = _load_ground_truth(str(csv), "file_name", "label")
+        assert column == "label"
         assert gt == {"a.wav": "frog", "b.wav": "bird"}
 
 

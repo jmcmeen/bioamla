@@ -10,6 +10,14 @@ All notable changes to this project are documented here. The format is based on
 
 ### Added
 
+- `models ast evaluate` (`evaluate_directory()`, `evaluate_model()`) scores a multi-label
+  model against a list of labels per file, instead of refusing it: the ground truth's `labels`
+  column (each file's labels joined with `;`, empty for none; used when there's no `label`
+  column) or `--label-column`. It reports cmAP (macro average precision over the classes that
+  occur), AUROC, macro and micro F1 at `--threshold` (default 0.5), exact-match accuracy, and
+  each class's average precision; ground-truth labels the model has no class for are listed
+  and left out. `bioamla.ml.ast_logits_batch()` returns a model's raw scores for a batch
+  (#428).
 - Prediction with a multi-label model: `models ast predict`, `batch models predict` and
   `ASTInference` score each class on its own (sigmoid) and report every label at or above
   `--threshold` (`threshold=`, default 0.5), best first. The prediction is those labels joined
