@@ -888,7 +888,6 @@ class TestTrainAst:
             ("transformers.ASTConfig.from_pretrained", fake_config),
             ("transformers.ASTForAudioClassification.from_pretrained", MagicMock()),
             ("transformers.TrainingArguments", MagicMock()),
-            ("evaluate.load", MagicMock()),
         ]:
             stack.enter_context(patch(target, return_value=value))
         stack.enter_context(
@@ -1033,6 +1032,40 @@ class TestTrainAst:
             eval_windows = list(seen)
         assert train_windows == pytest.approx([window * (1.5 if stretch else 1.0)])
         assert eval_windows == pytest.approx([window])  # evaluation is never stretched
+
+    def test_metrics_are_computed_locally(self, tmp_path, monkeypatch) -> None:
+        """No metric is fetched from the Hub: evaluate.load() would need the network."""
+        import builtins
+
+        import numpy as np
+
+        from bioamla.ml.training import train_ast
+
+        real_import = builtins.__import__
+
+        def no_evaluate(name, *args, **kwargs):
+            if name == "evaluate" or name.startswith("evaluate."):
+                raise AssertionError("training imported evaluate")
+            return real_import(name, *args, **kwargs)
+
+        monkeypatch.setattr(builtins, "__import__", no_evaluate)
+        fake_trainer = MagicMock()
+        fake_trainer.state = SimpleNamespace(log_history=[{"eval_accuracy": 0.5}])
+        fake_trainer.accelerator = None
+        trainer_cls = MagicMock(return_value=fake_trainer)
+        with self._mocks(fake_trainer, tmp_path, trainer_cls=trainer_cls):
+            train_ast(train_dataset="owner/ds", training_dir=str(tmp_path),
+                      dataloader_num_workers=1)  # fmt: skip
+
+        compute_metrics = trainer_cls.call_args.kwargs["compute_metrics"]
+        logits = np.array([[0.9, 0.1], [0.2, 0.8], [0.7, 0.3], [0.6, 0.4]])
+        pred = SimpleNamespace(predictions=logits, label_ids=np.array([0, 1, 1, 1]))
+        metrics = compute_metrics(pred)
+        assert set(metrics) == {"accuracy", "precision", "recall", "f1"}
+        assert metrics["accuracy"] == 0.5
+        assert metrics["precision"] == 1.0  # binary: the one predicted 1 is right
+        assert metrics["recall"] == pytest.approx(1 / 3)
+        assert all(isinstance(v, float) for v in metrics.values())
 
     def test_training_never_forks_this_torch_live_process(self, tmp_path, monkeypatch) -> None:
         """datasets forks its workers and torch's thread pool deadlocks in a forked child

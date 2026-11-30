@@ -40,7 +40,6 @@ EXTRAS: dict[str, tuple[str, ...]] = {
         "transformers",
         "datasets",
         "audiomentations",
-        "evaluate",
         "sklearn",
         "mlflow",
     ),
