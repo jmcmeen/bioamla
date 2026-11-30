@@ -94,14 +94,125 @@ def test_a_multi_label_prediction_has_no_margin(multi_label_ast, clip) -> None:
     assert result.ranked()["margin"] is None
 
 
-def test_evaluation_refuses_a_multi_label_model(multi_label_ast, clip, tmp_path) -> None:
+@pytest.fixture
+def soundscape(tmp_path) -> tuple[Path, Path]:
+    """Three clips and their list ground truth: "a", "a" and "b", none (plus a label the
+    model doesn't know)."""
+    import soundfile as sf
+
+    folder = tmp_path / "clips"
+    folder.mkdir()
+    for name in ("x.wav", "y.wav", "z.wav"):
+        sf.write(folder / name, np.zeros(16000, dtype=np.float32), 16000)
+    truth = tmp_path / "metadata.csv"
+    truth.write_text("file_name,labels\nx.wav,a\ny.wav,a;b\nz.wav,zzz\n")
+    return folder, truth
+
+
+def test_a_multi_label_model_is_scored_against_lists(multi_label_ast, soundscape) -> None:
+    from bioamla.ml.ast_service import evaluate_directory
+
+    folder, truth = soundscape
+    # The model scores every clip a 0.998, b exactly 0.5, c 0.002.
+    result = evaluate_directory(str(folder), str(multi_label_ast), str(truth))
+    assert result.multi_label and result.threshold == 0.5
+    assert result.cmap == pytest.approx(0.5)  # AP(a) = 2/3, AP(b) = 1/3 (tied scores)
+    assert result.auroc == pytest.approx(0.5)
+    assert result.accuracy == pytest.approx(1 / 3)  # only y's whole set (a;b) is right
+    assert result.f1_score == pytest.approx((0.8 + 0.5) / 2)  # c neither occurs nor is predicted
+    assert set(result.per_class) == {"a", "b"}
+    assert result.per_class["a"]["average_precision"] == pytest.approx(2 / 3)
+    assert result.per_class["a"]["support"] == 2
+    assert result.unknown_labels == ["zzz"]
+    assert result.confusion_matrix is None
+
+
+def test_the_threshold_changes_what_counts_as_predicted(multi_label_ast, soundscape) -> None:
     from bioamla.exceptions import InvalidInputError
     from bioamla.ml.ast_service import evaluate_directory
 
-    truth = tmp_path / "truth.csv"
-    truth.write_text("file_name,label\nclip.wav,a\n")
-    with pytest.raises(InvalidInputError, match="multi-label"):
-        evaluate_directory(str(Path(clip).parent), str(multi_label_ast), str(truth))
+    folder, truth = soundscape
+    result = evaluate_directory(str(folder), str(multi_label_ast), str(truth), threshold=0.6)
+    assert result.accuracy == pytest.approx(1 / 3)  # x: just a, now right; y: b missed
+    assert result.cmap == pytest.approx(0.5)  # ranking doesn't depend on it
+    with pytest.raises(InvalidInputError, match="between 0 and 1"):
+        evaluate_directory(str(folder), str(multi_label_ast), str(truth), threshold=1.0)
+
+
+def test_list_ground_truth_needs_a_multi_label_model(tiny_ast, soundscape, tmp_path) -> None:
+    from bioamla.exceptions import InvalidInputError
+    from bioamla.ml.ast_service import evaluate_directory
+
+    folder, truth = soundscape
+    with pytest.raises(InvalidInputError, match="single-label model"):
+        evaluate_directory(str(folder), str(tiny_ast), str(truth))
+    # A labels column named explicitly holds one label per file, as in training.
+    single = tmp_path / "single.csv"
+    single.write_text("file_name,labels\nx.wav,a\ny.wav,b\nz.wav,a\n")
+    result = evaluate_directory(str(folder), str(tiny_ast), str(single), label_column="labels")
+    assert result.total_samples == 3 and not result.multi_label
+    # The multi-label threshold doesn't apply to a single-label model.
+    evaluate_directory(str(folder), str(tiny_ast), str(single), label_column="labels",
+                       threshold=1.0)  # fmt: skip
+
+
+def test_ground_truth_with_none_of_the_models_classes_is_refused(
+    multi_label_ast, soundscape, tmp_path
+) -> None:
+    from bioamla.exceptions import InvalidInputError
+    from bioamla.ml.ast_service import evaluate_directory
+
+    folder, _ = soundscape
+    commas = tmp_path / "commas.csv"
+    commas.write_text('file_name,labels\nx.wav,"a,b"\ny.wav,\nz.wav,A\n')
+    with pytest.raises(InvalidInputError, match="None of the ground truth's labels"):
+        evaluate_directory(str(folder), str(multi_label_ast), str(commas))
+
+
+def test_scores_that_vary_by_file_are_ranked_per_class() -> None:
+    from bioamla.ml.ast_service import _multi_label_result
+
+    # Class a: the two files holding it score highest (AP 1); class b: the file holding
+    # it scores lowest of three (AP 1/3).
+    logits = [[3.0, 2.0], [2.0, -1.0], [-3.0, 0.5]]
+    result = _multi_label_result(["a", "a;b", ""], logits, {0: "a", 1: "b"}, 0.5, [])
+    assert result.per_class["a"]["average_precision"] == pytest.approx(1.0)
+    assert result.per_class["b"]["average_precision"] == pytest.approx(1 / 3)
+    assert result.cmap == pytest.approx((1 + 1 / 3) / 2)
+    # At 0.5 (logit 0): a on rows 0-1 (both right), b on rows 0 and 2 (both wrong),
+    # so no row's whole label set is right.
+    assert result.per_class["a"]["precision"] == pytest.approx(1.0)
+    assert result.per_class["b"]["precision"] == pytest.approx(0.0)
+    assert result.accuracy == pytest.approx(0.0)
+
+
+def test_the_reports_show_multi_label_measures(multi_label_ast, soundscape) -> None:
+    from bioamla.ml import evaluation_csv_rows, evaluation_text
+    from bioamla.ml.ast_service import evaluate_directory
+
+    folder, truth = soundscape
+    result = evaluate_directory(str(folder), str(multi_label_ast), str(truth))
+    text = evaluation_text(result)
+    assert "cmap: 0.5" in text and "unknown_labels: zzz" in text and "  ap" in text
+    rows = evaluation_csv_rows(result)
+    assert rows[0]["average_precision"] == pytest.approx(0.5)
+    assert {r["label"] for r in rows[1:]} == {"a", "b"}
+
+
+def test_the_cli_evaluates_a_multi_label_model(multi_label_ast, soundscape) -> None:
+    from click.testing import CliRunner
+
+    from bioamla.cli.cli import cli
+
+    folder, truth = soundscape
+    result = CliRunner().invoke(
+        cli,
+        ["models", "ast", "evaluate", str(folder), "--model-path", str(multi_label_ast),
+         "-g", str(truth), "--threshold", "0.4"],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert "cmAP" in result.output and "0.5000" in result.output
+    assert "Threshold" in result.output and "zzz" in result.output
 
 
 def test_the_cli_prints_none_for_an_empty_prediction(multi_label_ast, clip) -> None:

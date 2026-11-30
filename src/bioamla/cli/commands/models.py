@@ -526,6 +526,12 @@ def _hide_password(uri: object) -> object:
 @click.option("--resample-freq", default=16000, type=int, help="Resampling frequency")
 @click.option("--batch-size", default=8, type=int, help="Batch size for inference")
 @click.option("--fp16/--no-fp16", default=False, help="Use half-precision inference")
+@click.option(
+    "--threshold",
+    default=0.5,
+    type=float,
+    help="For a multi-label model: the score at which a class counts as predicted (F1)",
+)
 @click.option("--quiet", "-q", is_flag=True, help="Only output metrics, suppress progress")
 def ast_evaluate(
     path: str,
@@ -538,9 +544,14 @@ def ast_evaluate(
     resample_freq: int,
     batch_size: int,
     fp16: bool,
+    threshold: float,
     quiet: bool,
 ) -> None:
     """Evaluate an AST model on a directory of audio files.
+
+    A multi-label model is scored against a list of labels per file (the CSV's
+    labels column: labels joined with ";", empty for none): cmAP, AUROC, and
+    F1 at --threshold.
 
     \b
     Examples:
@@ -573,6 +584,7 @@ def ast_evaluate(
         resample_freq=resample_freq,
         batch_size=batch_size,
         fp16=fp16,
+        threshold=threshold,
     )
     eval_result = report.metrics
 
@@ -590,15 +602,27 @@ def ast_evaluate(
     if not quiet:
         print_header("\nEvaluation Results:")
         echo("-" * 40)
-    print_kv("Accuracy", f"{eval_result.accuracy:.4f}")
+    multi = bool(eval_result.multi_label)
+    if multi:
+        print_kv("cmAP", f"{eval_result.cmap:.4f}")
+        print_kv("AUROC", f"{eval_result.auroc:.4f}")
+    print_kv("Accuracy" + (" (exact label set)" if multi else ""), f"{eval_result.accuracy:.4f}")
     print_kv("Precision", f"{eval_result.precision:.4f}")
     print_kv("Recall", f"{eval_result.recall:.4f}")
     print_kv("F1 Score", f"{eval_result.f1_score:.4f}")
+    if multi:
+        print_kv("F1 (micro)", f"{eval_result.f1_micro:.4f}")
+        print_kv("Threshold", f"{eval_result.threshold:g}")
     print_kv("Total Samples", eval_result.total_samples)
     if eval_result.per_class:
+
+        def _ap(m: dict) -> list[str]:
+            ap = m.get("average_precision")
+            return [("" if ap is None else f"{ap:.3f}")] if multi else []
+
         print_table(
             "Per class",
-            ["Label", "Precision", "Recall", "F1", "Support"],
+            ["Label", "Precision", "Recall", "F1", "Support"] + (["AP"] if multi else []),
             [
                 [
                     label,
@@ -606,9 +630,15 @@ def ast_evaluate(
                     f"{m['recall']:.3f}",
                     f"{m['f1_score']:.3f}",
                     m["support"],
+                    *_ap(m),
                 ]
                 for label, m in eval_result.per_class.items()
             ],
+        )
+    if eval_result.unknown_labels:
+        print_warning(
+            f"Left out {len(eval_result.unknown_labels)} label(s) the model has no class for: "
+            + ", ".join(eval_result.unknown_labels[:10])
         )
     if eval_result.skipped:
         print_warning(f"Skipped {len(eval_result.skipped)} file(s):")

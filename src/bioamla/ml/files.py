@@ -147,14 +147,23 @@ def evaluation_text(result: Any) -> str:
         f"f1_score: {result.f1_score}",
         f"total_samples: {result.total_samples}",
     ]
+    if getattr(result, "multi_label", None):
+        lines[1:1] = [f"cmap: {result.cmap}", f"auroc: {result.auroc}"]
+        lines += [f"f1_micro: {result.f1_micro}", f"threshold: {result.threshold}"]
+        if result.unknown_labels:
+            lines.append(f"unknown_labels: {', '.join(result.unknown_labels)}")
     if result.per_class:
         width = max(len("label"), *(len(label) for label in result.per_class))
-        lines += ["", f"{'label':<{width}}  precision  recall  f1     support"]
+        has_ap = any("average_precision" in m for m in result.per_class.values())
+        header = f"{'label':<{width}}  precision  recall  f1     support"
+        lines += ["", header + ("  ap" if has_ap else "")]
         for label, m in result.per_class.items():
-            lines.append(
+            line = (
                 f"{label:<{width}}  {m['precision']:<9.3f}  {m['recall']:<6.3f}  "
-                f"{m['f1_score']:<5.3f}  {m['support']}"
+                f"{m['f1_score']:<5.3f}  {m['support']:<7}"
             )
+            ap = m.get("average_precision")
+            lines.append((line + (f"  {ap:.3f}" if ap is not None else "")).rstrip())
     if result.confusion_matrix and result.labels:
         width = max(len(label) for label in result.labels)
         lines += ["", "confusion matrix (rows: true, columns: predicted)"]
@@ -169,18 +178,24 @@ def evaluation_text(result: Any) -> str:
 
 def evaluation_csv_rows(result: Any) -> list[dict[str, Any]]:
     """An evaluation as CSV rows: one overall row (with accuracy), then one per class."""
-    rows: list[dict[str, Any]] = [
-        {
-            "label": "(overall)",
-            "accuracy": result.accuracy,
-            "precision": result.precision,
-            "recall": result.recall,
-            "f1_score": result.f1_score,
-            "support": result.total_samples,
-        }
-    ]
+    overall: dict[str, Any] = {
+        "label": "(overall)",
+        "accuracy": result.accuracy,
+        "precision": result.precision,
+        "recall": result.recall,
+        "f1_score": result.f1_score,
+        "support": result.total_samples,
+    }
+    multi = bool(getattr(result, "multi_label", None))
+    if multi:
+        # A multi-label evaluation: average_precision per class, cmAP overall.
+        overall["average_precision"] = result.cmap
+    rows: list[dict[str, Any]] = [overall]
     for label, m in (result.per_class or {}).items():
-        rows.append({"label": label, "accuracy": "", **m})
+        row = {"label": label, "accuracy": "", **m}
+        if multi:
+            row.setdefault("average_precision", "")
+        rows.append(row)
     return rows
 
 
@@ -215,6 +230,7 @@ def evaluate_model(
     fp16: bool = False,
     output: str | Path | None = None,
     output_format: str = "txt",
+    threshold: float = 0.5,
 ) -> EvaluationReport:
     """Evaluate an AST model on a folder of audio against a ground-truth CSV.
 
@@ -229,6 +245,8 @@ def evaluate_model(
         fp16: Half-precision inference.
         output: Where to save the report.
         output_format: ``txt``, ``json`` or ``csv``.
+        threshold: For a multi-label model, the score at which a class counts as
+            predicted for the F1 scores (see :func:`evaluate_directory`).
 
     Raises:
         ModelError: If the model can't be run, or the report can't be written.
@@ -244,6 +262,7 @@ def evaluate_model(
         resample_freq=resample_freq,
         use_fp16=fp16,
         batch_size=batch_size,
+        threshold=threshold,
     )
     if output:
         out = Path(output)

@@ -199,6 +199,8 @@ class EvaluateRequest:
         resample_freq: The model's sample rate.
         batch_size: Inference batch size.
         fp16: Half-precision inference.
+        threshold: For a multi-label model, the score at which a class counts as
+            predicted for the F1 scores.
     """
 
     path: PathStr
@@ -211,6 +213,7 @@ class EvaluateRequest:
     resample_freq: int = 16000
     batch_size: int = 8
     fp16: bool = False
+    threshold: float = 0.5
 
 
 @operation("models.ast.evaluate", request=EvaluateRequest, kind="job")
@@ -229,6 +232,7 @@ def evaluate_op(request: EvaluateRequest, context: OperationContext) -> Any:
         fp16=request.fp16,
         output=request.output,
         output_format=request.output_format,
+        threshold=request.threshold,
     )
 
 
