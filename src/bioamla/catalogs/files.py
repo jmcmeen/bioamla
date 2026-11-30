@@ -190,7 +190,8 @@ def _warnings(path: str | Path, coordinates: str, unredacted: str, files: list[s
     if unredacted == "skip":
         return [
             f"Leaving out {len(files)} file(s) the redaction can't vouch for, which may "
-            f"carry a location --coordinates doesn't change, e.g. {files[0]}."
+            f"carry a location --coordinates doesn't change, e.g. {files[0]}. Any copy "
+            "already in the repository is deleted from it."
         ]
     if unredacted == "refuse":
         return [

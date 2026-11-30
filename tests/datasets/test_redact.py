@@ -262,7 +262,9 @@ class TestPushDatasetUnredactedFiles:
 
         folder = self._folder(tmp_path)
         assert "refuses" in dataset_push_warnings(folder, "round")[0]
-        assert "Leaving out" in dataset_push_warnings(folder, "round", "skip")[0]
+        warning = dataset_push_warnings(folder, "round", "skip")[0]
+        assert "Leaving out" in warning
+        assert "deleted from it" in warning  # a stale published copy goes too
         assert "may still carry" in dataset_push_warnings(folder, "round", "publish")[0]
 
     def test_unknown_mode_rejected(self, tmp_path) -> None:
