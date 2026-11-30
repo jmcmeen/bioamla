@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.15] - 2026-11-30
+
 ### Fixed
 
 - `models ast train` refuses a list-valued (multi-label) label column with the same one-line
@@ -1533,7 +1535,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.14...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.15...HEAD
+[0.5.15]: https://github.com/jmcmeen/bioamla/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/jmcmeen/bioamla/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/jmcmeen/bioamla/compare/v0.5.12...v0.5.13
 [0.5.12]: https://github.com/jmcmeen/bioamla/compare/v0.5.11...v0.5.12
