@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- A Hugging Face dataset subset that's a folder of audio files, not Parquet, can be picked:
+  `catalogs hf pull-dataset AnuraSet/AnuraSet_v2.0.0_raw out --config INCT4` failed with
+  `BuilderConfig 'INCT4' not found`, since that repository keeps one folder of WAV recordings
+  per site and declares no configs. Such a folder is loaded with `datasets`' audiofolder builder,
+  downloading only that folder; labels come from its subfolders' names, if it has any. The same
+  works for `models ast train --train-dataset repo:folder` (#415).
+
 ## [0.5.17] - 2026-11-30
 
 ### Fixed
