@@ -230,6 +230,13 @@ class TestTrainConfigOverlay:
         plan = check_train_options("owner/ds", {"eval_split": "test"})
         assert plan.options["eval_split"] == "test"
 
+    def test_event_column_reaches_train_ast(self) -> None:
+        from bioamla.ml.train_config import train_ast_from_options
+
+        with patch("bioamla.ml.training.train_ast") as train:
+            train_ast_from_options("owner/ds", {"event_column": "detected_events"})
+        assert train.call_args.kwargs["event_column"] == "detected_events"
+
     def test_audio_column_reaches_train_ast(self) -> None:
         from bioamla.ml.train_config import train_ast_from_options
 
@@ -407,6 +414,32 @@ class TestDataframeToAstDataset:
         assert used is True
         # Kept by name; train_ast evaluates on it when there's no test split.
         assert set(ds.keys()) == {"train", "validation"}
+
+
+class TestEventWindows:
+    def test_the_window_is_centred_on_an_event(self) -> None:
+        from bioamla.ml.training import event_window_start
+
+        assert event_window_start([[20.0, 22.0]], 10.0) == 16.0
+        assert event_window_start([[1.0, 2.0]], 10.0) == 0.0  # clipped at the start
+        assert event_window_start([], 10.0) == 0.0
+        assert event_window_start(None, 10.0) == 0.0
+        assert event_window_start([[20.0, 22.0]], None) == 0.0
+        assert event_window_start([["x"], [5.0], [30.0, 32.0]], 10.0) == 26.0  # bad ones skipped
+        picks = {event_window_start([[10, 12], [40, 42]], 10.0, random=True) for _ in range(50)}
+        assert picks == {6.0, 36.0}
+
+    def test_the_event_column_is_checked(self) -> None:
+        from bioamla.ml.training import _check_event_column
+        from datasets import Dataset, DatasetDict
+
+        ok = Dataset.from_dict({"audio": ["a"], "events": [[[1.0, 2.0]]]})
+        _check_event_column(DatasetDict(train=ok, test=ok), "events")
+        with pytest.raises(TrainingError, match="No event column 'nope'"):
+            _check_event_column(ok, "nope")
+        flat = Dataset.from_dict({"audio": ["a"], "events": [3.0]})
+        with pytest.raises(TrainingError, match="not a list of"):
+            _check_event_column(flat, "events")
 
 
 class TestLabelIds:
@@ -1181,7 +1214,9 @@ class TestTrainAst:
         from bioamla.exceptions import DependencyError
         from bioamla.ml.training import train_ast
 
-        def no_decoder(audio, sampling_rate, max_seconds=None):  # not a mock: dill can't hash it
+        def no_decoder(
+            audio, sampling_rate, max_seconds=None, start=0.0
+        ):  # not a mock: dill can't hash it
             raise DependencyError("ffmpeg is missing")
 
         with (
@@ -1230,9 +1265,9 @@ class TestTrainAst:
         seen = []
         real = training.decode_example_audio
 
-        def recording(audio, sampling_rate, max_seconds=None):
+        def recording(audio, sampling_rate, max_seconds=None, start=0.0):
             seen.append(max_seconds)
-            return real(audio, sampling_rate, max_seconds)
+            return real(audio, sampling_rate, max_seconds, start)
 
         aug = (
             WaveformAugmentationConfig(time_stretch=True, time_stretch_max=1.5) if stretch else None
@@ -1380,6 +1415,53 @@ class TestTrainAst:
         ):
             training.train_ast(train_dataset="pulled", training_dir=str(tmp_path),
                                dataloader_num_workers=1)  # fmt: skip
+
+    def test_training_reads_windows_around_the_events(self, tmp_path) -> None:
+        import bioamla.ml.training as training
+        from datasets import Dataset, DatasetDict
+
+        whole = _real_dataset_dict(tmp_path)
+
+        def with_events(part):
+            return Dataset.from_dict(
+                {**part.to_dict(), "events": [[[20.0, 22.0], [40.0, 42.0]]] * len(part)}
+            )
+
+        fixed = DatasetDict(train=with_events(whole["train"]), test=with_events(whole["test"]))
+        starts = []
+        real = training.decode_example_audio
+
+        def recording(audio, sampling_rate, max_seconds=None, start=0.0):
+            starts.append(start)
+            return real(audio, sampling_rate, max_seconds, start)
+
+        fake_trainer = MagicMock()
+        fake_trainer.state = SimpleNamespace(log_history=[{"eval_accuracy": 0.5}])
+        fake_trainer.accelerator = None
+        trainer_cls = MagicMock(return_value=fake_trainer)
+        with (
+            self._mocks(fake_trainer, tmp_path, trainer_cls=trainer_cls),
+            patch.object(training, "_load_train_dataset", return_value=(fixed, "category")),
+            patch.object(training, "decode_example_audio", recording),
+        ):
+            training.train_ast(train_dataset="ds", training_dir=str(tmp_path),
+                               dataloader_num_workers=1, event_column="events")  # fmt: skip
+            window = training.model_input_seconds(SimpleNamespace(max_length=1024,
+                                                                  sampling_rate=16000))  # fmt: skip
+            first = 21.0 - window / 2
+            assert {round(x, 6) for x in starts} == {round(first, 6)}  # check, statistics
+            kwargs = trainer_cls.call_args.kwargs
+            starts.clear()
+            for _ in range(30):
+                kwargs["train_dataset"][0]
+            assert {round(x, 6) for x in starts} == {round(first, 6), round(41.0 - window / 2, 6)}
+            starts.clear()
+            kwargs["eval_dataset"][0]
+            assert starts == [pytest.approx(first)]
+            # The Trainer must leave the event column for the transform to read.
+            from transformers import TrainingArguments
+
+            assert TrainingArguments.call_args.kwargs["remove_unused_columns"] is False
 
     def test_training_never_forks_this_torch_live_process(self, tmp_path, monkeypatch) -> None:
         """datasets forks its workers and torch's thread pool deadlocks in a forked child
@@ -1629,6 +1711,24 @@ class TestDecodeExampleAudio:
         assert model_input_seconds(low) > (1023 * 160 + 400) / 8000
         long = SimpleNamespace(max_length=2048, sampling_rate=16000)
         assert model_input_seconds(long) > 2047 * 0.010 + 0.025
+
+    def test_a_window_can_start_part_way_in(self, tmp_path) -> None:
+        import numpy as np
+        import soundfile as sf
+
+        from bioamla.ml.training import decode_example_audio
+
+        sr = 8000
+        wave = np.zeros(sr * 30, dtype=np.float32)
+        wave[sr * 20 : sr * 21] = 0.5  # a sound from 20 to 21 s
+        for name, fmt in [("rec.wav", "WAV"), ("rec.ogg", "OGG")]:
+            path = tmp_path / name
+            sf.write(path, wave, sr, format=fmt)
+            for audio in (str(path), {"path": name, "bytes": path.read_bytes()}):
+                at_start = decode_example_audio(audio, None, 2.0)
+                at_event = decode_example_audio(audio, None, 2.0, start=19.5)
+                assert len(at_event) == 2 * sr
+                assert np.abs(at_start).max() < 0.05 < np.abs(at_event).max()
 
     def test_training_never_loads_torchcodec(self, tmp_path) -> None:
         """A run over local files never imports torchcodec (it fails with FFmpeg 9)."""

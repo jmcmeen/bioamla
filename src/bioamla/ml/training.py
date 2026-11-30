@@ -52,10 +52,14 @@ _SPLIT_ALIAS = {
 
 
 def decode_example_audio(
-    audio: str | dict[str, Any], sampling_rate: int | None, max_seconds: float | None = None
+    audio: str | dict[str, Any],
+    sampling_rate: int | None,
+    max_seconds: float | None = None,
+    start: float = 0.0,
 ) -> Any:
     """A training example's audio as a mono float32 array at ``sampling_rate`` (``None``:
-    as stored), or only its first ``max_seconds`` (``None``: all of it).
+    as stored), or only ``max_seconds`` of it (``None``: to the end) from ``start``
+    seconds in.
 
     A window is read without decoding the rest of the file where the format allows
     (WAV, FLAC, OGG, and anything ffmpeg can seek), so a long recording costs only
@@ -82,10 +86,10 @@ def decode_example_audio(
     from bioamla.exceptions import AudioLoadError, NotFoundError
 
     def from_file(file: str) -> tuple[Any, int]:
-        if max_seconds is None:
+        if max_seconds is None and not start:
             return load_audio(file)
         try:
-            data = load_audio_data(file, duration=max_seconds)
+            data = load_audio_data(file, start=start or None, duration=max_seconds)
         except NotFoundError as e:
             raise AudioLoadError(str(e)) from e
         return data.samples, data.sample_rate
@@ -99,6 +103,8 @@ def decode_example_audio(
         try:
             with sf.SoundFile(io.BytesIO(data)) as f:
                 sr = f.samplerate
+                if start:
+                    f.seek(min(round(start * sr), f.frames))
                 frames = -1 if max_seconds is None else round(max_seconds * sr)
                 wave = f.read(frames, dtype="float32", always_2d=True).mean(axis=1)
         except Exception:  # noqa: BLE001 - not a soundfile format: decode through a file
@@ -119,6 +125,30 @@ def decode_example_audio(
     return np.asarray(wave, dtype=np.float32)
 
 
+def event_window_start(events: Any, window: float | None, *, random: bool = False) -> float:
+    """Where a ``window``-second training window starts so it is centred on an event.
+
+    ``events`` holds ``[start, end]`` pairs in seconds (BirdSet's ``detected_events``);
+    anything else in it is skipped. The first event is used, or a random one with
+    ``random`` (a different window of the recording each time it is read, for
+    training). No events, or no ``window``, start at 0.
+    """
+    import random as _random
+
+    pairs = []
+    for item in events or ():
+        try:
+            begin, end = float(item[0]), float(item[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if end >= begin >= 0:
+            pairs.append((begin, end))
+    if not pairs or not window:
+        return 0.0
+    begin, end = _random.choice(pairs) if random else pairs[0]
+    return max(0.0, (begin + end) / 2 - window / 2)
+
+
 class BatchPreprocessor:
     """Turns a batch of training examples into model inputs: decode the audio
     (:func:`decode_example_audio`), optionally augment it, and extract features.
@@ -128,16 +158,31 @@ class BatchPreprocessor:
     """
 
     def __init__(
-        self, feature_extractor: Any, augmentations: Any = None, max_seconds: float | None = None
+        self,
+        feature_extractor: Any,
+        augmentations: Any = None,
+        max_seconds: float | None = None,
+        event_column: str | None = None,
+        random_event: bool = False,
     ) -> None:
         self.feature_extractor = feature_extractor
         self.augmentations = augmentations
         self.max_seconds = max_seconds
+        self.event_column = event_column
+        self.random_event = random_event
 
     def __call__(self, batch: dict[str, Any]) -> dict[str, Any]:
         rate = self.feature_extractor.sampling_rate
+        audios = batch["input_values"]
+        events = batch[self.event_column] if self.event_column else [None] * len(audios)
         wavs = [
-            decode_example_audio(audio, rate, self.max_seconds) for audio in batch["input_values"]
+            decode_example_audio(
+                audio,
+                rate,
+                self.max_seconds,
+                event_window_start(found, self.max_seconds, random=self.random_event),
+            )
+            for audio, found in zip(audios, events, strict=True)
         ]
         if self.augmentations is not None:
             wavs = [self.augmentations(w, sample_rate=rate) for w in wavs]
@@ -575,6 +620,30 @@ def _has_named_splits(train_dataset: str) -> bool:
     return path.is_dir() and not (path / "metadata.csv").exists() and bool(_parquet_files(path))
 
 
+def _check_event_column(dataset, event_column: str) -> None:
+    """Refuse an ``event_column`` that isn't a column of every split, or doesn't hold a
+    list per row.
+
+    Raises:
+        TrainingError: If so.
+    """
+    from datasets import Dataset, LargeList, List, Sequence
+
+    parts = {"": dataset} if isinstance(dataset, Dataset) else dict(dataset)
+    for name, part in parts.items():
+        where = f" of the split {name!r}" if name else ""
+        if event_column not in part.column_names:
+            raise TrainingError(
+                f"No event column {event_column!r} in the rows{where}. "
+                f"Their columns: {part.column_names}"
+            )
+        if not isinstance(part.features[event_column], List | LargeList | Sequence):
+            raise TrainingError(
+                f"The event column {event_column!r}{where} holds "
+                f"{part.features[event_column]}, not a list of [start, end] pairs per row"
+            )
+
+
 def _check_eval_split(train_dataset: str, split: str, eval_split: str) -> None:
     """Refuse an ``eval_split`` that can't be a separate split of ``train_dataset``.
 
@@ -985,6 +1054,7 @@ def train_ast(
     eval_split: str | None = None,
     category_label_column: str = "category",
     audio_column: str | None = None,
+    event_column: str | None = None,
     learning_rate: float = 5.0e-5,
     num_train_epochs: int = 1,
     per_device_train_batch_size: int = 8,
@@ -1038,6 +1108,11 @@ def train_ast(
         audio_column: The column holding the audio, for a Hugging Face dataset or
             Parquet files whose audio column isn't ``audio``. Without it, the column with
             an ``Audio`` feature is used.
+        event_column: A column of ``[start, end]`` pairs (seconds) marking where the
+            sounds are in each recording, such as BirdSet's ``detected_events``. The model
+            then hears a window centred on an event instead of the start of the file: a
+            random event each time a training row is read, the first event for
+            evaluation. Rows with no events use the start.
         augmentation: On-the-fly training augmentation; ``None`` disables it.
         augment_multiplier: Repeat the training split N times (with augmentation)
             to enlarge it; ``1`` means no duplication.
@@ -1135,6 +1210,8 @@ def train_ast(
     if eval_split is not None:
         dataset = _with_eval_split(dataset, train_dataset, split, eval_split, label_column_option)
     dataset = _use_audio_column(dataset, audio_column, category_label_column, train_dataset)
+    if event_column is not None:
+        _check_event_column(dataset, event_column)
     trained_split = split
     if isinstance(dataset, DatasetDict) and "train" not in dataset:
         # Fixed splits without a train split, as from a folder pulled with --split test.
@@ -1187,7 +1264,9 @@ def train_ast(
 
     # Only the start of each recording reaches the model, so only that much is decoded.
     window = model_input_seconds(feature_extractor)
-    preprocess_audio = BatchPreprocessor(feature_extractor, max_seconds=window)
+    preprocess_audio = BatchPreprocessor(
+        feature_extractor, max_seconds=window, event_column=event_column
+    )
 
     label2id = {name: idx for idx, name in enumerate(class_names)}
 
@@ -1260,7 +1339,11 @@ def train_ast(
     # Speeding audio up (time stretch rate > 1) pulls later audio into the window.
     stretch = augmentation.time_stretch_max if augment and augmentation.time_stretch else 1.0
     preprocess_audio_with_transforms = BatchPreprocessor(
-        feature_extractor, audio_augmentations, max_seconds=window * max(1.0, stretch)
+        feature_extractor,
+        audio_augmentations,
+        max_seconds=window * max(1.0, stretch),
+        event_column=event_column,
+        random_event=True,
     )
 
     dataset = dataset.rename_column("audio", "input_values")
@@ -1268,7 +1351,11 @@ def train_ast(
     def is_valid_audio(example):
         try:
             # Is the part training reads decodable? (No resampling needed to tell.)
-            decode_example_audio(example["input_values"], None, window * max(1.0, stretch))
+            span = window * max(1.0, stretch)
+            events = example[event_column] if event_column else None
+            decode_example_audio(
+                example["input_values"], None, span, event_window_start(events, span)
+            )
             return True
         except DependencyError:
             raise  # e.g. no ffmpeg for MP3: say so instead of dropping every file
@@ -1387,6 +1474,10 @@ def train_ast(
         logger.info("Full finetune mode: training all model layers")
 
     training_args = TrainingArguments(
+        # The Trainer drops the dataset columns the model doesn't take before batches reach
+        # the transform; the event column has to get there to place each window. The
+        # transform hands the model only its inputs, so nothing else leaks through.
+        remove_unused_columns=event_column is None,
         output_dir=output_dir,
         report_to=report_to,
         learning_rate=learning_rate,

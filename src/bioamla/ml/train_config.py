@@ -213,6 +213,7 @@ AST_TRAIN_DEFAULTS: dict = {
     "eval_split": None,
     "category_label_column": "category",
     "audio_column": None,
+    "event_column": None,
     "report_to": "tensorboard",
     "learning_rate": 5.0e-5,
     "push_to_hub": False,
@@ -312,6 +313,7 @@ _AUGMENTATION_LAYERS = (
 _OPTIONAL_STR = {
     "eval_split",
     "audio_column",
+    "event_column",
     "mlflow_tracking_uri",
     "mlflow_experiment_name",
     "mlflow_run_name",
@@ -540,6 +542,7 @@ def train_ast_from_options(
         split=o["split"],
         eval_split=o["eval_split"],
         audio_column=o["audio_column"],
+        event_column=o["event_column"],
         category_label_column=o["category_label_column"],
         learning_rate=o["learning_rate"],
         num_train_epochs=o["num_train_epochs"],
