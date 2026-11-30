@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -11,6 +10,7 @@ from click.testing import CliRunner
 
 from bioamla.cli.cli import cli
 from bioamla.exceptions import ModelError, TrainingError
+from bioamla.ml.ast_service import TrainResult
 
 
 @pytest.fixture
@@ -132,9 +132,10 @@ def test_ast_init_config_force_overwrites(runner: CliRunner, tmp_path) -> None:
 
 
 def test_ast_train(runner: CliRunner, tmp_path) -> None:
-    result_obj = SimpleNamespace(
-        model_path=str(tmp_path / "model"), final_accuracy=0.92, final_loss=0.3
-    )
+    result_obj = TrainResult(
+        model_path=str(tmp_path / "model"), epochs=1, final_accuracy=0.92, final_loss=0.3,
+        train_rows=160, eval_rows=40,
+    )  # fmt: skip
     with (
         patch("bioamla.ml.training.train_ast", return_value=result_obj) as m,
         patch("bioamla.cli.logging_setup.configure_cli_logging"),
@@ -145,13 +146,14 @@ def test_ast_train(runner: CliRunner, tmp_path) -> None:
         )
     assert result.exit_code == 0, result.output
     assert "Training complete" in result.output
+    assert "40 rows (held out 20% of training)" in result.output
     m.assert_called_once()
     # Augmentation is off by default — no layers requested means no pipeline.
     assert m.call_args.kwargs["augmentation"] is None
 
 
 def test_ast_train_layer_opt_in(runner: CliRunner, tmp_path) -> None:
-    result_obj = SimpleNamespace(model_path="m", final_accuracy=None, final_loss=None)
+    result_obj = TrainResult(model_path="m", epochs=1)
     with (
         patch("bioamla.ml.training.train_ast", return_value=result_obj) as m,
         patch("bioamla.cli.logging_setup.configure_cli_logging"),
@@ -171,7 +173,7 @@ def test_ast_train_layer_opt_in(runner: CliRunner, tmp_path) -> None:
 
 
 def test_ast_train_per_layer_probability(runner: CliRunner, tmp_path) -> None:
-    result_obj = SimpleNamespace(model_path="m", final_accuracy=None, final_loss=None)
+    result_obj = TrainResult(model_path="m", epochs=1)
     with (
         patch("bioamla.ml.training.train_ast", return_value=result_obj) as m,
         patch("bioamla.cli.logging_setup.configure_cli_logging"),
@@ -196,7 +198,7 @@ def test_ast_train_per_layer_probability(runner: CliRunner, tmp_path) -> None:
 
 
 def test_ast_train_multiplier_without_layers_warns(runner: CliRunner, tmp_path, caplog) -> None:
-    result_obj = SimpleNamespace(model_path="m", final_accuracy=None, final_loss=None)
+    result_obj = TrainResult(model_path="m", epochs=1)
     with (
         patch("bioamla.ml.training.train_ast", return_value=result_obj) as m,
         patch("bioamla.cli.logging_setup.configure_cli_logging"),
@@ -217,7 +219,7 @@ def test_ast_train_augmentation_from_toml(runner: CliRunner, tmp_path) -> None:
     cfg.write_text(
         "[augmentation]\nadd_noise = true\nmin_snr_db = 5.0\nmax_snr_db = 25.0\nmultiplier = 3\n"
     )
-    result_obj = SimpleNamespace(model_path="m", final_accuracy=None, final_loss=None)
+    result_obj = TrainResult(model_path="m", epochs=1)
     with (
         patch("bioamla.ml.training.train_ast", return_value=result_obj) as m,
         patch("bioamla.cli.logging_setup.configure_cli_logging"),
@@ -239,7 +241,7 @@ def test_ast_train_augmentation_from_toml(runner: CliRunner, tmp_path) -> None:
 def test_ast_train_flag_overrides_toml(runner: CliRunner, tmp_path) -> None:
     cfg = tmp_path / "bioamla.toml"
     cfg.write_text("[augmentation]\nadd_noise = true\n")
-    result_obj = SimpleNamespace(model_path="m", final_accuracy=None, final_loss=None)
+    result_obj = TrainResult(model_path="m", epochs=1)
     with (
         patch("bioamla.ml.training.train_ast", return_value=result_obj) as m,
         patch("bioamla.cli.logging_setup.configure_cli_logging"),
@@ -268,7 +270,7 @@ def test_ast_train_with_config(runner: CliRunner, tmp_path) -> None:
     cfg.write_text(
         "[training]\nepochs = 7\nlearning_rate = 0.001\n[models]\ndefault_ast_model = 'foo/bar'\n"
     )
-    result_obj = SimpleNamespace(model_path="m", final_accuracy=None, final_loss=None)
+    result_obj = TrainResult(model_path="m", epochs=1)
     with (
         patch("bioamla.ml.training.train_ast", return_value=result_obj) as m,
         patch("bioamla.cli.logging_setup.configure_cli_logging"),
@@ -285,7 +287,7 @@ def test_ast_train_with_config(runner: CliRunner, tmp_path) -> None:
 
 def test_ast_train_metrics_file(runner: CliRunner, tmp_path) -> None:
     metrics = tmp_path / "metrics.jsonl"
-    result_obj = SimpleNamespace(model_path="m", final_accuracy=None, final_loss=None)
+    result_obj = TrainResult(model_path="m", epochs=1)
     args = ["models", "ast", "train", "--train-dataset", "me/ds", "--metrics-file", str(metrics)]
     with (
         patch("bioamla.ml.training.train_ast", return_value=result_obj) as m,
@@ -533,3 +535,18 @@ def test_ast_train_has_no_id_column_option(runner: CliRunner) -> None:
     args = ["models", "ast", "train", "--train-dataset", "x", "--id-column", "target"]
     result = runner.invoke(cli, args)
     assert result.exit_code == 2 and "No such option '--id-column'" in result.output
+
+
+def test_ast_train_eval_split(runner: CliRunner, tmp_path) -> None:
+    result_obj = TrainResult(model_path="m", epochs=1, eval_rows=12, eval_split="validation")
+    with (
+        patch("bioamla.ml.training.train_ast", return_value=result_obj) as m,
+        patch("bioamla.cli.logging_setup.configure_cli_logging"),
+    ):
+        result = runner.invoke(
+            cli,
+            ["models", "ast", "train", "--train-dataset", "me/ds", "--eval-split", "validation"],
+        )
+    assert result.exit_code == 0, result.output
+    assert m.call_args.kwargs["eval_split"] == "validation"
+    assert "12 rows (split validation)" in result.output

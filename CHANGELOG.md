@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- `models ast train --eval-split` (and `train_ast(eval_split=...)`): evaluate on another split of
+  the same Hugging Face dataset or Parquet folder (`test`, `validation`, `test_5s`, ...) instead
+  of 20% held out from the training split. Other sources have no named splits to load
+  separately and refuse it: a dataset with fixed splits (a CSV's `split` column, or split folders)
+  evaluates on its own test or validation split, and a CSV without one, class folders or a single
+  Parquet file would evaluate on their training rows. `--dry-run` checks it. The two splits'
+  label columns must hold the same kind of label (labels only in the evaluation split are
+  logged as a warning).
+- Training logs which split it trained and evaluated on, and how many rows of each, and names
+  the splits of a Parquet folder it didn't use. `TrainResult` (and the `--json` result) gains
+  `train_rows`, `eval_rows` and `eval_split`; the CLI prints `Evaluated on` (#406).
+
 ## [0.5.9] - 2026-11-30
 
 ### Fixed
