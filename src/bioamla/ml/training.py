@@ -464,6 +464,40 @@ def _same_label_kind(a: Any, b: Any) -> bool:
     return kind(a.dtype) == kind(b.dtype)
 
 
+def _use_audio_column(dataset, audio_column: str | None):
+    """``dataset`` with its audio in the column ``audio``, where training looks for it.
+
+    A Hub dataset (or Parquet files) may keep the audio under another name
+    (``recording``, ``path``, ``wav``): the column with an ``Audio`` feature is used, or
+    ``audio_column`` when given, and renamed (a metadata change, nothing is rewritten).
+    Local CSV and folder datasets already have an ``audio`` column of file paths.
+
+    Raises:
+        TrainingError: If ``audio_column`` isn't a column, or no column holds audio.
+    """
+    from bioamla.catalogs.huggingface import _detect_audio_column
+    from bioamla.exceptions import InvalidInputError
+    from datasets import Dataset
+
+    first = dataset if isinstance(dataset, Dataset) else next(iter(dataset.values()))
+    features = first.features
+    if audio_column is None and "audio" in features:
+        return dataset
+    try:
+        name = _detect_audio_column(features, audio_column)
+    except InvalidInputError as e:
+        raise TrainingError(
+            f"{e}. Its columns: {list(features)}; name the audio column with audio_column "
+            "(--audio-column)"
+        ) from e
+    if name == "audio":
+        return dataset
+    if "audio" in features:  # a column called audio that isn't the audio
+        dataset = dataset.remove_columns("audio")
+    logger.info(f"Using the column {name!r} as the audio")
+    return dataset.rename_column(name, "audio")
+
+
 def _check_eval_split(train_dataset: str, split: str, eval_split: str) -> None:
     """Refuse an ``eval_split`` that can't be a separate split of ``train_dataset``.
 
@@ -534,7 +568,8 @@ def _parquet_files(path: Path) -> dict[str, list[str]]:
 def _load_parquet_dataset(path: Path, split: str):
     """Load one split of a local Parquet dataset: a file, or a folder of them.
 
-    The rows need an ``audio`` column, as a Hub audio dataset has (the encoded bytes,
+    The rows need an ``audio`` column, or another with an ``Audio`` feature, as a Hub
+    audio dataset has (the encoded bytes,
     or an absolute path: a relative one is not resolved against the Parquet file),
     decoded by :func:`decode_example_audio`. A single file is loaded whatever
     its name; a folder gives the files of ``split``.
@@ -564,10 +599,13 @@ def _load_parquet_dataset(path: Path, split: str):
     except Exception as e:  # noqa: BLE001 - a file that isn't Parquet, shards that disagree
         reason = " ".join(str(e).split()) or type(e).__name__
         raise TrainingError(f"Could not read the Parquet files of {path}: {reason}") from e
-    if "audio" not in dataset.column_names:
+    from datasets import Audio
+
+    has_audio_feature = any(isinstance(f, Audio) for f in dataset.features.values())
+    if "audio" not in dataset.column_names and not has_audio_feature:
         raise TrainingError(
-            f"The Parquet files of {path} have no 'audio' column. "
-            f"Their columns: {dataset.column_names}"
+            f"The Parquet files of {path} have no 'audio' column and no column with an "
+            f"Audio feature. Their columns: {dataset.column_names}"
         )
     logger.info(f"Loaded {len(dataset)} samples from Parquet")
     return dataset
@@ -873,6 +911,7 @@ def train_ast(
     split: str = "train",
     eval_split: str | None = None,
     category_label_column: str = "category",
+    audio_column: str | None = None,
     learning_rate: float = 5.0e-5,
     num_train_epochs: int = 1,
     per_device_train_batch_size: int = 8,
@@ -923,6 +962,9 @@ def train_ast(
             (a CSV's ``split`` column, or split folders) evaluates on its own test
             or validation split, so it can't take this.
         category_label_column: Label column name for HF/CSV datasets.
+        audio_column: The column holding the audio, for a Hugging Face dataset or
+            Parquet files whose audio column isn't ``audio``. Without it, the column with
+            an ``Audio`` feature is used.
         augmentation: On-the-fly training augmentation; ``None`` disables it.
         augment_multiplier: Repeat the training split N times (with augmentation)
             to enlarge it; ``1`` means no duplication.
@@ -1019,6 +1061,7 @@ def train_ast(
     )
     if eval_split is not None:
         dataset = _with_eval_split(dataset, train_dataset, split, eval_split, label_column_option)
+    dataset = _use_audio_column(dataset, audio_column)
     fixed_eval = "test"
     if isinstance(dataset, DatasetDict) and "test" not in dataset and "validation" in dataset:
         # Fixed splits with only a validation split: evaluate on it.

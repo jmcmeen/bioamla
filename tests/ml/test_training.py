@@ -230,6 +230,13 @@ class TestTrainConfigOverlay:
         plan = check_train_options("owner/ds", {"eval_split": "test"})
         assert plan.options["eval_split"] == "test"
 
+    def test_audio_column_reaches_train_ast(self) -> None:
+        from bioamla.ml.train_config import train_ast_from_options
+
+        with patch("bioamla.ml.training.train_ast") as train:
+            train_ast_from_options("owner/ds", {"audio_column": "recording"})
+        assert train.call_args.kwargs["audio_column"] == "recording"
+
     def test_eval_split_reaches_train_ast(self) -> None:
         from bioamla.ml.train_config import train_ast_from_options
 
@@ -708,6 +715,40 @@ class TestLoadTrainDatasetRouting:
         fixed = DatasetDict(train=Dataset.from_dict({"a": [1]}), test=Dataset.from_dict({"a": [1]}))
         with pytest.raises(TrainingError, match=r"fixed splits \(test, train\)"):
             _with_eval_split(fixed, "meta.csv", "train", "test", "label")
+
+    def test_the_audio_column_is_found_by_its_feature(self, tmp_path, caplog) -> None:
+        from bioamla.ml.training import _load_train_dataset, _use_audio_column
+        from datasets import Audio, Dataset, DatasetDict, Features, Value
+
+        ds = Dataset.from_dict(
+            {"recording": [{"bytes": b"0", "path": "0.wav"}], "species": ["wren"]},
+            features=Features({"recording": Audio(decode=False), "species": Value("string")}),
+        )
+        with caplog.at_level("INFO", logger="bioamla.ml.training"):
+            renamed = _use_audio_column(ds, None)
+        assert "audio" in renamed.column_names and "recording" not in renamed.column_names
+        assert "'recording' as the audio" in caplog.text
+        both = _use_audio_column(DatasetDict(train=ds, test=ds), None)
+        assert all("audio" in part.column_names for part in both.values())
+
+        ds.to_parquet(tmp_path / "train-00000-of-00001.parquet")  # a Hub export, kept typed
+        loaded, _ = _load_train_dataset(str(tmp_path), "train", "species")
+        assert "audio" in _use_audio_column(loaded, None).column_names
+
+    def test_the_audio_column_can_be_named(self) -> None:
+        from bioamla.ml.training import _use_audio_column
+        from datasets import Dataset
+
+        ds = Dataset.from_dict({"wav": ["a.wav"], "audio": ["not it"], "label": ["x"]})
+        named = _use_audio_column(ds, "wav")
+        assert named["audio"] == ["a.wav"]
+        with pytest.raises(TrainingError, match=r"'nope' not found.*--audio-column"):
+            _use_audio_column(ds, "nope")
+        local = Dataset.from_dict({"audio": ["a.wav"], "label": ["x"]})  # CSV/folder paths
+        assert _use_audio_column(local, None) is local
+        bare = Dataset.from_dict({"clip": ["a.wav"], "label": ["x"]})
+        with pytest.raises(TrainingError, match=r"No audio column.*'clip'"):
+            _use_audio_column(bare, None)
 
     def test_parquet_path_with_glob_characters(self, tmp_path) -> None:
         from bioamla.ml.training import _load_train_dataset
