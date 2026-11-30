@@ -39,11 +39,11 @@ EPOCHS=1
 mkdir -p "$OUT"
 
 # 1. Download one subset's Parquet files. `hf` comes with huggingface_hub (a
-#    bioamla dependency). --include keeps it to that subset's folder.
-if [[ ! -d "$DATA/$SUBSET" ]]; then
-  hf download samuelstevens/BirdSet --repo-type dataset \
-    --include "$SUBSET/*" --local-dir "$DATA"
-fi
+#    bioamla dependency): run this where bioamla is installed (an activated
+#    environment, or `uv run` in a checkout). --include keeps it to that subset's
+#    folder. A second run only checks the files, and finishes an interrupted one.
+hf download samuelstevens/BirdSet --repo-type dataset \
+  --include "$SUBSET/*" --local-dir "$DATA"
 # (`--train-dataset samuelstevens/BirdSet:$SUBSET` also works without this step:
 #  it downloads into the Hugging Face cache instead of a folder you can see.)
 
@@ -51,8 +51,9 @@ fi
 #    - ebird_code is each recording's one species.
 #    - The recordings run for minutes, the model hears ten seconds: by default
 #      the first ten. --event-column centres the window on a sound instead,
-#      using BirdSet's detected_events ([start, end] seconds of each call),
-#      a different event each time a recording is read.
+#      using BirdSet's detected_events ([start, end] seconds of each call):
+#      a random event each time a recording is read for training, the first
+#      one for evaluation.
 #    - With no test split named, a stratified 20% of `train` is held out.
 bioamla models ast train --train-dataset "$DATA/$SUBSET" --split train \
   --label-column ebird_code --event-column detected_events \
@@ -73,6 +74,8 @@ bioamla models ast train --train-dataset "$DATA/$SUBSET" --split train \
 
 # 4. Listen to soundscape clips. Pull 200 test_5s clips as audio files; their
 #    labels go to metadata.csv (`labels`: species joined with ";", empty for none).
+#    This reads the Hub copy, so test_5s is downloaded again, into the datasets
+#    cache (all of its files, even for 200 clips).
 bioamla catalogs hf pull-dataset samuelstevens/BirdSet "$OUT/soundscape" \
   --config "$SUBSET" --split "test_5s[:200]" --label-column ebird_code_multilabel \
   --layout flat

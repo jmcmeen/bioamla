@@ -12,6 +12,8 @@ All notable changes to this project are documented here. The format is based on
   copy on the Hub: single-label training on windows around the detected calls, multi-label
   training scored by cmAP on the soundscape test clips, then prediction and evaluation on
   soundscape clips. It lists the run times and results of a real run on an RTX 3060 (#435).
+  The examples now log in with `hf auth login`: the `huggingface-cli` command they named isn't
+  part of current huggingface_hub releases.
 
 ## [0.5.23] - 2026-11-30
 

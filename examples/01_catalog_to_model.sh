@@ -6,7 +6,7 @@
 # catalog, review/annotate them, cut a labeled dataset, fine-tune AST, and push
 # both the dataset and the model to the HuggingFace Hub.
 #
-# Needs: XC_API_KEY (Xeno-canto), `huggingface-cli login`, and a GPU for training.
+# Needs: XC_API_KEY (Xeno-canto), `hf auth login`, and a GPU for training.
 
 set -euo pipefail
 

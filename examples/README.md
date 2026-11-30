@@ -42,7 +42,7 @@ and the Running the server page of the docs.
 
 ```bash
 make install                      # full runtime stack + tooling
-huggingface-cli login             # for pulling/pushing private repos and publishing
+hf auth login                     # for pulling/pushing private repos and publishing
 export XC_API_KEY=...             # Xeno-canto (catalog downloads)
 export EBIRD_API_KEY=...          # eBird (range validation)
 ```
