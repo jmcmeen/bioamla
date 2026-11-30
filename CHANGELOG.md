@@ -6,8 +6,6 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.5.15] - 2026-11-30
-
 ### Fixed
 
 - A dataset card bioamla generated and someone then edited by hand is no longer regenerated
@@ -16,6 +14,10 @@ All notable changes to this project are documented here. The format is based on
   treated like a hand-written README: the push stops and points at `--no-card`, and a redacted
   push doesn't vouch for it. Cards written before this change carry no hash and are still
   regenerated. `bioamla.datasets.card_was_edited()` tells the two apart (#397).
+
+## [0.5.15] - 2026-11-30
+
+### Fixed
 
 - `models ast train` refuses a list-valued (multi-label) label column with the same one-line
   message as `catalogs hf pull-dataset`; it failed with `TypeError: unhashable type: 'list'`.
