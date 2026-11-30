@@ -120,13 +120,34 @@ def decode_example_audio(
         wave, sr = from_file(path)
     else:
         raise AudioLoadError("A training example has no audio (no path or bytes)")
+    if start and len(wave) < sr * 0.025:
+        # An event past the end of the file leaves less than one analysis frame: hear the
+        # start instead, as for a row with no events.
+        return decode_example_audio(audio, sampling_rate, max_seconds)
     if sampling_rate is not None and sr != sampling_rate:
         wave = resample_audio(wave, sr, sampling_rate)
     return np.asarray(wave, dtype=np.float32)
 
 
+def _event_pairs(events: Any) -> list[tuple[float, float]]:
+    """The usable ``(start, end)`` pairs in a row's events: finite, not negative, and
+    ending no earlier than they start. Anything else is skipped."""
+    import math
+
+    pairs = []
+    for item in () if events is None else events:
+        try:
+            begin, end = float(item[0]), float(item[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if math.isfinite(begin) and math.isfinite(end) and end >= begin >= 0:
+            pairs.append((begin, end))
+    return pairs
+
+
 def event_window_start(events: Any, window: float | None, *, random: bool = False) -> float:
-    """Where a ``window``-second training window starts so it is centred on an event.
+    """Where a window starts so that the ``window`` seconds the model hears are centred
+    on an event.
 
     ``events`` holds ``[start, end]`` pairs in seconds (BirdSet's ``detected_events``);
     anything else in it is skipped. The first event is used, or a random one with
@@ -135,14 +156,7 @@ def event_window_start(events: Any, window: float | None, *, random: bool = Fals
     """
     import random as _random
 
-    pairs = []
-    for item in events or ():
-        try:
-            begin, end = float(item[0]), float(item[1])
-        except (TypeError, ValueError, IndexError):
-            continue
-        if end >= begin >= 0:
-            pairs.append((begin, end))
+    pairs = _event_pairs(events)
     if not pairs or not window:
         return 0.0
     begin, end = _random.choice(pairs) if random else pairs[0]
@@ -164,12 +178,15 @@ class BatchPreprocessor:
         max_seconds: float | None = None,
         event_column: str | None = None,
         random_event: bool = False,
+        heard_seconds: float | None = None,
     ) -> None:
         self.feature_extractor = feature_extractor
         self.augmentations = augmentations
         self.max_seconds = max_seconds
         self.event_column = event_column
         self.random_event = random_event
+        # The seconds of source audio the model hears, which the event is centred in.
+        self.heard_seconds = heard_seconds or max_seconds
 
     def __call__(self, batch: dict[str, Any]) -> dict[str, Any]:
         rate = self.feature_extractor.sampling_rate
@@ -180,7 +197,7 @@ class BatchPreprocessor:
                 audio,
                 rate,
                 self.max_seconds,
-                event_window_start(found, self.max_seconds, random=self.random_event),
+                event_window_start(found, self.heard_seconds, random=self.random_event),
             )
             for audio, found in zip(audios, events, strict=True)
         ]
@@ -641,6 +658,11 @@ def _check_event_column(dataset, event_column: str) -> None:
             raise TrainingError(
                 f"The event column {event_column!r}{where} holds "
                 f"{part.features[event_column]}, not a list of [start, end] pairs per row"
+            )
+        if len(part) and not any(_event_pairs(row) for row in part[event_column]):
+            logger.warning(
+                f"No row{where} has a usable [start, end] pair in {event_column!r}, so "
+                "training hears the start of each recording, as without --event-column"
             )
 
 
@@ -1264,8 +1286,9 @@ def train_ast(
 
     # Only the start of each recording reaches the model, so only that much is decoded.
     window = model_input_seconds(feature_extractor)
+    heard = window - _WINDOW_MARGIN_SECONDS  # what the model hears, without the margin
     preprocess_audio = BatchPreprocessor(
-        feature_extractor, max_seconds=window, event_column=event_column
+        feature_extractor, max_seconds=window, event_column=event_column, heard_seconds=heard
     )
 
     label2id = {name: idx for idx, name in enumerate(class_names)}
@@ -1344,6 +1367,7 @@ def train_ast(
         max_seconds=window * max(1.0, stretch),
         event_column=event_column,
         random_event=True,
+        heard_seconds=heard * max(1.0, stretch),
     )
 
     dataset = dataset.rename_column("audio", "input_values")
@@ -1354,7 +1378,7 @@ def train_ast(
             span = window * max(1.0, stretch)
             events = example[event_column] if event_column else None
             decode_example_audio(
-                example["input_values"], None, span, event_window_start(events, span)
+                example["input_values"], None, span, event_window_start(events, heard)
             )
             return True
         except DependencyError:
@@ -1435,13 +1459,16 @@ def train_ast(
     feature_extractor.do_normalize = True
     logger.info(f"Calculated mean and std: {feature_extractor.mean} {feature_extractor.std}")
 
+    # The columns the transforms read: with the Trainer keeping every column for the event
+    # column, converting the rest (BirdSet has 29) for each batch would be wasted work.
+    read = ["input_values", "labels"] + ([event_column] if event_column else [])
     if isinstance(dataset, DatasetDict):
         if "train" in dataset:
             dataset["train"].set_transform(
-                preprocess_audio_with_transforms, output_all_columns=False
+                preprocess_audio_with_transforms, columns=read, output_all_columns=False
             )
         if "test" in dataset:
-            dataset["test"].set_transform(preprocess_audio, output_all_columns=False)
+            dataset["test"].set_transform(preprocess_audio, columns=read, output_all_columns=False)
     else:
         raise TrainingError("Expected DatasetDict for transform application")
 

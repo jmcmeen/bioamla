@@ -428,6 +428,19 @@ class TestEventWindows:
         assert event_window_start([["x"], [5.0], [30.0, 32.0]], 10.0) == 26.0  # bad ones skipped
         picks = {event_window_start([[10, 12], [40, 42]], 10.0, random=True) for _ in range(50)}
         assert picks == {6.0, 36.0}
+        import numpy as np
+
+        assert event_window_start(np.array([[20.0, 22.0]]), 10.0) == 16.0  # Arrow gives numpy
+        assert event_window_start([[float("inf"), float("inf")]], 10.0) == 0.0
+
+    def test_no_usable_events_is_warned_about(self, caplog) -> None:
+        from bioamla.ml.training import _check_event_column
+        from datasets import Dataset
+
+        flat = Dataset.from_dict({"audio": ["a", "b"], "events": [[1.0, 2.0], [3.0, 4.0]]})
+        with caplog.at_level("WARNING", logger="bioamla.ml.training"):
+            _check_event_column(flat, "events")  # a flat pair per row: no [start, end] lists
+        assert "No row has a usable" in caplog.text
 
     def test_the_event_column_is_checked(self) -> None:
         from bioamla.ml.training import _check_event_column
@@ -1448,16 +1461,20 @@ class TestTrainAst:
                                dataloader_num_workers=1, event_column="events")  # fmt: skip
             window = training.model_input_seconds(SimpleNamespace(max_length=1024,
                                                                   sampling_rate=16000))  # fmt: skip
-            first = 21.0 - window / 2
-            assert {round(x, 6) for x in starts} == {round(first, 6)}  # check, statistics
+            heard = window - 1.0  # what the model hears, without the decode margin
+            first = 21.0 - heard / 2
+            # (The fixture's files are 1 s long, so each window also falls back to the start.)
+            asked = {round(x, 6) for x in starts if x}
+            assert asked == {round(first, 6)}  # check, statistics
             kwargs = trainer_cls.call_args.kwargs
             starts.clear()
             for _ in range(30):
                 kwargs["train_dataset"][0]
-            assert {round(x, 6) for x in starts} == {round(first, 6), round(41.0 - window / 2, 6)}
+            asked = {round(x, 6) for x in starts if x}
+            assert asked == {round(first, 6), round(41.0 - heard / 2, 6)}
             starts.clear()
             kwargs["eval_dataset"][0]
-            assert starts == [pytest.approx(first)]
+            assert starts[0] == pytest.approx(first)
             # The Trainer must leave the event column for the transform to read.
             from transformers import TrainingArguments
 
@@ -1711,6 +1728,17 @@ class TestDecodeExampleAudio:
         assert model_input_seconds(low) > (1023 * 160 + 400) / 8000
         long = SimpleNamespace(max_length=2048, sampling_rate=16000)
         assert model_input_seconds(long) > 2047 * 0.010 + 0.025
+
+    def test_a_window_past_the_end_hears_the_start(self, tmp_path) -> None:
+        import numpy as np
+        import soundfile as sf
+
+        from bioamla.ml.training import decode_example_audio
+
+        path = tmp_path / "short.wav"
+        sf.write(path, np.full(8000 * 3, 0.25, dtype=np.float32), 8000)  # 3 s
+        for audio in (str(path), {"path": "short.wav", "bytes": path.read_bytes()}):
+            assert len(decode_example_audio(audio, None, 2.0, start=60.0)) == 2 * 8000
 
     def test_a_window_can_start_part_way_in(self, tmp_path) -> None:
         import numpy as np
