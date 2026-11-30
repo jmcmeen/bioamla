@@ -449,10 +449,10 @@ class TestLabelIds:
         from datasets import Dataset, DatasetDict
 
         dd = DatasetDict(
-            train=Dataset.from_dict({"audio": ["a"], "label": ["frog"]}),
+            train=Dataset.from_dict({"audio": ["a", "c"], "label": ["frog", "toad"]}),
             test=Dataset.from_dict({"audio": ["b"], "label": ["bird"]}),
         )
-        assert _label_ids(dd, "label")[0] == ["bird", "frog"]
+        assert _label_ids(dd, "label")[0] == ["bird", "frog", "toad"]
 
     def test_row_without_a_label_is_an_error(self) -> None:
         from bioamla.ml.training import _label_ids
@@ -470,6 +470,40 @@ class TestLabelIds:
         ds = Dataset.from_dict({"audio": ["x", "y", "z"], "code": [0, -1, 1]}, features=features)
         with pytest.raises(TrainingError, match="1 of 3 rows have no label"):
             _label_ids(ds, "code")
+
+    def test_a_list_valued_label_column_is_refused(self) -> None:
+        from bioamla.ml.training import _label_ids
+        from datasets import Dataset, Features, List, Value
+
+        ds = Dataset.from_dict(
+            {"audio": ["a", "b"], "labels": [["dog"], ["cat", "dog"]]},
+            features=Features({"audio": Value("string"), "labels": List(Value("string"))}),
+        )
+        with pytest.raises(TrainingError, match="training needs one label per row"):
+            _label_ids(ds, "labels")
+
+    def test_fewer_than_two_classes_are_refused(self) -> None:
+        from bioamla.ml.training import _label_ids
+        from datasets import ClassLabel, Dataset, Features, Value
+
+        one = Dataset.from_dict({"audio": ["a", "b"], "category": ["wren", "wren"]})
+        with pytest.raises(TrainingError, match="holds only 'wren'.*at least two classes"):
+            _label_ids(one, "category")
+        # A ClassLabel naming two classes, of which only one occurs.
+        cl = Dataset.from_dict(
+            {"audio": ["a", "b"], "category": [1, 1]},
+            features=Features(
+                {"audio": Value("string"), "category": ClassLabel(names=["jay", "wren"])}
+            ),
+        )
+        with pytest.raises(TrainingError, match="holds only 'wren'"):
+            _label_ids(cl, "category")
+        # The train split decides: a second class only in the test split doesn't count.
+        from datasets import DatasetDict
+
+        jay = Dataset.from_dict({"audio": ["c"], "category": ["jay"]})
+        with pytest.raises(TrainingError, match="holds only 'wren'"):
+            _label_ids(DatasetDict(train=one, test=jay), "category")
 
     def test_missing_column_is_an_error_naming_the_columns(self) -> None:
         from bioamla.ml.training import _label_ids
