@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- Training no longer needs the network for its metrics. It loaded accuracy, precision and
+  recall with `evaluate.load()`, which fetches each metric's script from the Hugging Face Hub,
+  so training failed offline or when the Hub didn't answer. They are computed with
+  scikit-learn, and `evaluate` is no longer a dependency of the `ml` extra (#404).
+
 ## [0.5.8] - 2026-11-30
 
 ### Changed

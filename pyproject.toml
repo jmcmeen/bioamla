@@ -74,8 +74,7 @@ ml = [  # AST inference, training and embeddings; augmentation; HF datasets
   "transformers[torch]>=5.10.2",  # AST checkpoint key-conversion (old MIT ckpt -> new modular AST)
   "datasets[audio]",
   "audiomentations",
-  "evaluate",
-  "scikit-learn>=1.0.0",  # the training metrics (evaluate's scripts import it too)
+  "scikit-learn>=1.0.0",  # the training metrics
   "tensorboard",
   "mlflow>=2.0",
 ]

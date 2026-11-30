@@ -4,7 +4,7 @@
 dataset and returns a :class:`~bioamla.ml.ast_service.TrainResult`. It ingests
 data through parameters (no config-file reading here — the CLI layer maps flags
 or a TOML config onto these parameters). All heavy dependencies (torch,
-transformers, datasets, evaluate) are imported inside the function so importing
+transformers, datasets, scikit-learn) are imported inside the function so importing
 this module stays light.
 """
 
@@ -847,7 +847,6 @@ def train_ast(
     """
     import os
 
-    import evaluate
     import numpy as np
     import torch
     from transformers import (
@@ -1143,42 +1142,24 @@ def train_ast(
         run_name=mlflow_run_name,
     )
 
-    _check_stop("loading metrics")
-    accuracy = evaluate.load("accuracy")
-    recall = evaluate.load("recall")
-    precision = evaluate.load("precision")
-    from sklearn.metrics import f1_score  # evaluate's f1 script has no zero_division
+    # Computed here with scikit-learn: evaluate.load() fetched each metric's script
+    # from the Hugging Face Hub, so training needed the network and failed without it.
+    from sklearn.metrics import accuracy_score, f1_score, precision_score, recall_score
 
     average = "macro" if config.num_labels > 2 else "binary"
 
     def compute_metrics(eval_pred) -> dict[str, float]:
-        logits = eval_pred.predictions
-        predictions = np.argmax(logits, axis=1)
-
-        accuracy_result = accuracy.compute(predictions=predictions, references=eval_pred.label_ids)
-        metrics: dict[str, float] = accuracy_result if accuracy_result is not None else {}
-
+        references = eval_pred.label_ids
+        predictions = np.argmax(eval_pred.predictions, axis=1)
         # zero_division=0: a class with no predictions scores 0 rather than warning,
         # which happens on the tiny eval sets of a smoke test.
-        precision_result = precision.compute(
-            predictions=predictions, references=eval_pred.label_ids, average=average,
-            zero_division=0,
-        )  # fmt: skip
-        if precision_result is not None:
-            metrics.update(precision_result)
-
-        recall_result = recall.compute(
-            predictions=predictions, references=eval_pred.label_ids, average=average,
-            zero_division=0,
-        )  # fmt: skip
-        if recall_result is not None:
-            metrics.update(recall_result)
-
-        metrics["f1"] = float(
-            f1_score(eval_pred.label_ids, predictions, average=average, zero_division=0)
-        )
-
-        return metrics
+        scores = {"average": average, "zero_division": 0}
+        return {
+            "accuracy": float(accuracy_score(references, predictions)),
+            "precision": float(precision_score(references, predictions, **scores)),
+            "recall": float(recall_score(references, predictions, **scores)),
+            "f1": float(f1_score(references, predictions, **scores)),
+        }
 
     if isinstance(dataset, DatasetDict):
         train_data = dataset.get("train")
