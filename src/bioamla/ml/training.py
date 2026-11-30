@@ -440,6 +440,9 @@ def multi_label_metrics(logits: Any, references: Any, threshold: float = 0.5) ->
     import numpy as np
     from sklearn.metrics import average_precision_score, f1_score, roc_auc_score
 
+    if not 0 < threshold < 1:
+        raise TrainingError(f"The threshold must be between 0 and 1, not {threshold}")
+
     # Ranked on the logits themselves: the sigmoid is monotonic, but rounds confident
     # logits to exactly 1.0, which would tie them. The threshold applies on its scale.
     scores = np.asarray(logits, dtype=np.float64)
@@ -1760,6 +1763,7 @@ def train_ast(
 
     final_accuracy = None
     final_loss = None
+    final_cmap = None
     cancelled = False
     status: RunStatus = "failed"  # unless training and saving complete
     # The start and end records bracket the same try block, so every run that logs
@@ -1782,6 +1786,8 @@ def train_ast(
                     final_accuracy = float(entry["eval_accuracy"])
                 if final_loss is None and "eval_loss" in entry:
                     final_loss = float(entry["eval_loss"])
+                if final_cmap is None and "eval_cmap" in entry:
+                    final_cmap = float(entry["eval_cmap"])
                 if final_accuracy is not None and final_loss is not None:
                     break
             status = "finished"
@@ -1840,6 +1846,7 @@ def train_ast(
         epochs=num_train_epochs,
         final_accuracy=final_accuracy,
         final_loss=final_loss,
+        final_cmap=final_cmap,
         train_rows=train_rows,
         eval_rows=eval_rows,
         eval_split=evaluated_on,

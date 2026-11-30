@@ -482,6 +482,8 @@ class TestMultiLabel:
         assert sat["cmap"] == 1.0
         # A class absent from both truth and predictions doesn't drag macro F1 down.
         assert m["f1_macro"] == 1.0
+        with pytest.raises(TrainingError, match="between 0 and 1"):
+            multi_label_metrics(logits, truth, threshold=1.0)
 
     def test_label_ids_from_class_label_lists(self) -> None:
         from bioamla.ml.training import _multi_hot, _multi_label_ids

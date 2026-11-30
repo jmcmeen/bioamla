@@ -474,6 +474,8 @@ def ast_train(
     if result.eval_rows is not None:
         where = f"split {result.eval_split}" if result.eval_split else "held out 20% of training"
         print_kv("Evaluated on", f"{result.eval_rows} rows ({where})")
+    if result.final_cmap is not None:
+        print_kv("Final eval cmAP", f"{result.final_cmap:.4f}")
     if result.final_accuracy is not None:
         print_kv("Final eval accuracy", f"{result.final_accuracy:.4f}")
     if result.final_loss is not None:
