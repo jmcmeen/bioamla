@@ -35,7 +35,7 @@ dependencies = [
   "scipy",
   "pandas",
   "soundfile",
-  "riffy>=0.3.9",
+  "riffy>=0.4.0",
   "requests>=2.28.0",
   "huggingface_hub",
   "pyinaturalist",

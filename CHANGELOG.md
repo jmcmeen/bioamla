@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Changed
+
+- Requires riffy 0.4.0 or later (#439).
+
 ## [0.5.24] - 2026-11-30
 
 ### Added
