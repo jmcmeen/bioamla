@@ -26,6 +26,22 @@ All notable changes to this project are documented here. The format is based on
   values carry coordinates as URL parameters (`?lat=35.12&lon=-83.45`, `#lat=35.12`), which
   the number-pair check missed.
 
+## [0.5.10] - 2026-11-30
+
+### Added
+
+- `models ast train --eval-split` (and `train_ast(eval_split=...)`): evaluate on another split of
+  the same Hugging Face dataset or Parquet folder (`test`, `validation`, `test_5s`, ...) instead
+  of 20% held out from the training split. Other sources have no named splits to load
+  separately and refuse it: a dataset with fixed splits (a CSV's `split` column, or split folders)
+  evaluates on its own test or validation split, and a CSV without one, class folders or a single
+  Parquet file would evaluate on their training rows. `--dry-run` checks it. The two splits'
+  label columns must hold the same kind of label (labels only in the evaluation split are
+  logged as a warning).
+- Training logs which split it trained and evaluated on, and how many rows of each, and names
+  the splits of a Parquet folder it didn't use. `TrainResult` (and the `--json` result) gains
+  `train_rows`, `eval_rows` and `eval_split`; the CLI prints `Evaluated on` (#406).
+
 ## [0.5.9] - 2026-11-30
 
 ### Fixed
@@ -1474,7 +1490,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.9...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.10...HEAD
+[0.5.10]: https://github.com/jmcmeen/bioamla/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/jmcmeen/bioamla/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/jmcmeen/bioamla/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/jmcmeen/bioamla/compare/v0.5.6...v0.5.7

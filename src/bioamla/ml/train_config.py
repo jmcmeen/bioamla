@@ -210,6 +210,7 @@ AST_TRAIN_DEFAULTS: dict = {
     "training_dir": ".",
     "base_model": "MIT/ast-finetuned-audioset-10-10-0.4593",
     "split": "train",
+    "eval_split": None,
     "category_label_column": "category",
     "report_to": "tensorboard",
     "learning_rate": 5.0e-5,
@@ -307,7 +308,7 @@ _AUGMENTATION_LAYERS = (
 )
 
 
-_OPTIONAL_STR = {"mlflow_tracking_uri", "mlflow_experiment_name", "mlflow_run_name"}
+_OPTIONAL_STR = {"eval_split", "mlflow_tracking_uri", "mlflow_experiment_name", "mlflow_run_name"}
 
 
 def _check_option(name: str, value: object) -> None:
@@ -440,7 +441,8 @@ def check_train_options(
     Resolves the options (explicit ``options`` over the config file over the defaults)
     and checks them as a run does before it loads anything: the config file, option
     types, augmentation ranges for the layers turned on, a local dataset that must
-    exist (a CSV or Parquet file, or a folder), and a metrics file that must not exist and whose
+    exist (a CSV or Parquet file, or a folder), an ``eval_split`` that names another split
+    of a Hub dataset or Parquet folder, and a metrics file that must not exist and whose
     folder can be created.
 
     Raises:
@@ -449,14 +451,24 @@ def check_train_options(
         ConfigValidationError: If the config file is invalid.
         TrainingError: If an augmentation range is inverted.
     """
+    from bioamla.exceptions import TrainingError
     from bioamla.ml.trackers import JsonlTracker
-    from bioamla.ml.training import _check_dataset_path, _validate_augmentation
+    from bioamla.ml.training import (
+        _check_dataset_path,
+        _check_eval_split,
+        _validate_augmentation,
+    )
 
     o = resolve_train_options(options or {}, config_path)
     augmentation, _, notes = _augmentation(o)
     if augmentation is not None:
         _validate_augmentation(augmentation)
     _check_dataset_path(train_dataset)
+    if o["eval_split"] is not None:
+        try:
+            _check_eval_split(train_dataset, o["split"], o["eval_split"])
+        except TrainingError as e:
+            raise InvalidInputError(str(e)) from e
     if metrics_file is not None:
         JsonlTracker.check_path(metrics_file)
     return TrainPlan(
@@ -519,6 +531,7 @@ def train_ast_from_options(
         training_dir=o["training_dir"],
         base_model=o["base_model"],
         split=o["split"],
+        eval_split=o["eval_split"],
         category_label_column=o["category_label_column"],
         learning_rate=o["learning_rate"],
         num_train_epochs=o["num_train_epochs"],

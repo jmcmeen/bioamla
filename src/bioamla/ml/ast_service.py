@@ -95,6 +95,12 @@ class TrainResult:
     final_loss: float | None = None
     #: The run's identifier, also on its log records (``run_id`` field).
     run_id: str | None = None
+    #: Rows trained and evaluated on, before unreadable files are dropped and without
+    #: augmentation copies.
+    train_rows: int | None = None
+    eval_rows: int | None = None
+    #: The split evaluated on, or ``None`` when 20% of the training split was held out.
+    eval_split: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to a plain dict."""
@@ -104,6 +110,9 @@ class TrainResult:
             "final_accuracy": self.final_accuracy,
             "final_loss": self.final_loss,
             "run_id": self.run_id,
+            "train_rows": self.train_rows,
+            "eval_rows": self.eval_rows,
+            "eval_split": self.eval_split,
         }
 
 

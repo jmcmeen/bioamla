@@ -176,6 +176,12 @@ def ast_predict(
     help="Dataset split to use (for HuggingFace datasets and Parquet folders)",
 )
 @click.option(
+    "--eval-split",
+    default=None,
+    help="Split of the same HuggingFace dataset or Parquet folder to evaluate on "
+    "(default: hold out 20% of --split)",
+)
+@click.option(
     "--label-column", "category_label_column", default="category", help="Column name for labels"
 )
 @click.option(
@@ -336,6 +342,7 @@ def ast_train(
     base_model: str,
     train_dataset: str,
     split: str,
+    eval_split: str | None,
     category_label_column: str,
     report_to: str,
     learning_rate: float,
@@ -441,6 +448,9 @@ def ast_train(
             print_warning(warning)
         return
     print_success(f"Training complete. Best model saved to: {result.model_path}")
+    if result.eval_rows is not None:
+        where = f"split {result.eval_split}" if result.eval_split else "held out 20% of training"
+        print_kv("Evaluated on", f"{result.eval_rows} rows ({where})")
     if result.final_accuracy is not None:
         print_kv("Final eval accuracy", f"{result.final_accuracy:.4f}")
     if result.final_loss is not None:

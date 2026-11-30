@@ -34,12 +34,12 @@ class TestDataframeToAstDataset:
         assert used is True
         assert set(ds.keys()) == {"train", "validation", "test"}
 
-    def test_validation_only_aliased_to_test(self):
-        # No explicit test split: validation becomes the eval set.
+    def test_validation_only_keeps_its_name(self):
+        # train_ast evaluates on it when there's no test split, and reports it as such.
         df = _df(["train", "train", "val", "val"])
         ds, used = _dataframe_to_ast_dataset(df, "label")
         assert used is True
-        assert set(ds.keys()) == {"train", "test"}
+        assert set(ds.keys()) == {"train", "validation"}
 
     def test_no_split_column_is_flat_dataset(self):
         df = _df(["train"] * 4).drop(columns=["split"])
