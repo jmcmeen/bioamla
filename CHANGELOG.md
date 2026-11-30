@@ -6,13 +6,16 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.5.15] - 2026-11-30
-
 ### Fixed
 
 - `catalogs hf push-dataset --unredacted skip` says what it does to files it leaves out that
-  are already in the repository: they're deleted from it, so no unredacted copy stays there. The warning, the `--dry-run` report, `--help` and the command's description said
-  only "Leaving out" (#398).
+  are already in the repository: they're deleted from it, so no unredacted copy stays there.
+  The warning, the `--dry-run` report, `--help` and the command's description said only
+  "Leaving out" (#398).
+
+## [0.5.15] - 2026-11-30
+
+### Fixed
 
 - `models ast train` refuses a list-valued (multi-label) label column with the same one-line
   message as `catalogs hf pull-dataset`; it failed with `TypeError: unhashable type: 'list'`.
