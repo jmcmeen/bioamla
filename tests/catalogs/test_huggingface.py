@@ -225,21 +225,44 @@ class TestPullDatasetLabels:
             self._pull(ds, tmp_path, monkeypatch)
         assert not list((tmp_path / "out").rglob("*.wav"))
 
-    def test_a_list_valued_label_column_is_refused(self, tmp_path, monkeypatch) -> None:
+    def test_a_list_valued_label_column_pulls_a_multi_label_dataset(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        import csv
+
         from datasets import ClassLabel, List
 
         ds = _unlabeled_dataset([[0], [], [0, 1]], List(ClassLabel(names=["wren", "jay"])))
-        with pytest.raises(InvalidInputError, match="multi-label"):
-            self._pull(ds, tmp_path, monkeypatch)
-        assert not list((tmp_path / "out").rglob("*.wav"))
+        result = self._pull(ds, tmp_path, monkeypatch)
+        assert result.files_written == 3 and result.skipped_unlabeled == {}
+        assert result.labels == ["jay", "wren"]
+        with open(result.metadata_file, newline="") as f:
+            rows = list(csv.DictReader(f))
+        assert [r["labels"] for r in rows] == ["wren", "", "wren;jay"]  # empty: no event
+        assert all("/" not in r["file_name"] for r in rows)  # one folder, no class folders
+        with pytest.raises(InvalidInputError, match="layout both or flat"):
+            self._pull(ds, tmp_path / "again", monkeypatch, layout="audiofolder")
 
-    def test_a_list_label_column_is_refused_before_downloading(self, tmp_path, monkeypatch) -> None:
+    def test_a_pulled_multi_label_folder_trains_multi_label(self, tmp_path, monkeypatch) -> None:
+        from bioamla.ml.training import _is_list_feature, _load_train_dataset
+        from datasets import ClassLabel, List
+
+        ds = _unlabeled_dataset([[0], [], [0, 1]], List(ClassLabel(names=["wren", "jay"])))
+        result = self._pull(ds, tmp_path, monkeypatch)
+        loaded, column = _load_train_dataset(result.dest, "train", "category")
+        part = loaded["test"] if "test" in loaded else loaded
+        assert column == "labels" and _is_list_feature(part.features["labels"])
+        assert list(part["labels"]) == [["wren"], [], ["wren", "jay"]]
+
+    def test_a_struct_label_column_is_refused_before_downloading(
+        self, tmp_path, monkeypatch
+    ) -> None:
         from types import SimpleNamespace
 
         import datasets as hfds
-        from datasets import ClassLabel, Features, List
+        from datasets import Features, Value
 
-        feats = Features({"labels": List(ClassLabel(names=["a", "b"]))})
+        feats = Features({"labels": {"name": Value("string"), "score": Value("float32")}})
         monkeypatch.setattr(
             hfds,
             "load_dataset_builder",
@@ -250,7 +273,7 @@ class TestPullDatasetLabels:
             raise AssertionError("downloaded before refusing")
 
         monkeypatch.setattr(hfds, "load_dataset", no_download)
-        with pytest.raises(InvalidInputError, match="multi-label"):
+        with pytest.raises(InvalidInputError, match="not one label"):
             hf.pull_dataset("user/ds", str(tmp_path / "out"), label_column="labels")
 
     def test_a_pull_with_one_label_warns(self, tmp_path, monkeypatch, caplog) -> None:

@@ -923,7 +923,7 @@ def _load_csv_dataset(train_path: Path, category_label_column: str):
         )
 
     label_col = None
-    for col in ["label", "category", "class", "species", category_label_column]:
+    for col in ["label", "labels", "category", "class", "species", category_label_column]:
         if col in df.columns:
             label_col = col
             break
@@ -944,6 +944,12 @@ def _load_csv_dataset(train_path: Path, category_label_column: str):
 
     df["audio"] = df[file_col].apply(resolve_path)
     df[category_label_column] = df[label_col]
+    if label_col == "labels":
+        # A multi-label metadata.csv (as pull-dataset writes one): the labels of each
+        # clip joined with ";", empty for a clip with no event.
+        df[category_label_column] = df[label_col].apply(
+            lambda v: [] if pd.isna(v) else [x for x in str(v).split(";") if x]
+        )
 
     dataset, used_fixed_split = _dataframe_to_ast_dataset(df, category_label_column)
     if used_fixed_split:

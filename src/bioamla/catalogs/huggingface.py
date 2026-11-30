@@ -536,13 +536,26 @@ def _extract_audio(cell: Any) -> tuple[Any, int, str | None]:
     raise InvalidInputError(f"Unrecognized audio cell type: {type(cell).__name__}")
 
 
-def _check_single_label(feature: Any, label_col: str, doing: str = "pulling") -> None:
+def _is_label_list(feature: Any) -> bool:
+    """Whether a label feature is a list of single labels (a multi-label column)."""
+    hf_datasets = import_extra("datasets", "ml")
+    lists = (hf_datasets.List, hf_datasets.LargeList, hf_datasets.Sequence)
+    return isinstance(feature, lists) and isinstance(
+        feature.feature, (hf_datasets.ClassLabel, hf_datasets.Value)
+    )
+
+
+def _check_single_label(
+    feature: Any, label_col: str, doing: str = "pulling", *, allow_lists: bool = False
+) -> None:
     """Refuse a label column that doesn't hold one label per row (e.g. a list).
 
     ``doing`` names what needs the single label (``"pulling"``, ``"training"``) in the
-    message.
+    message. With ``allow_lists``, a list of single labels (multi-label) is accepted too.
     """
     hf_datasets = import_extra("datasets", "ml")
+    if allow_lists and _is_label_list(feature):
+        return
     if not isinstance(feature, (hf_datasets.ClassLabel, hf_datasets.Value)):
         kind = type(feature).__name__
         raise InvalidInputError(
@@ -562,7 +575,7 @@ def _check_label_column_early(repo_id: str, config: str | None, label_column: st
     except Exception:  # noqa: BLE001 - no metadata here (scripts, subset folders): check later
         return
     if features is not None and label_column in features:
-        _check_single_label(features[label_column], label_column)
+        _check_single_label(features[label_column], label_column, allow_lists=True)
 
 
 def _is_missing_label(value: Any, feature: Any) -> bool:
@@ -687,14 +700,20 @@ def pull_dataset(
     line of inert text (see :func:`_provenance_value`). Xeno-canto's protocol-relative
     license URLs (``//creativecommons.org/...``) get ``https:``.
 
+    A label column holding a list of labels per row (a multi-label dataset) is pulled
+    into one folder, without class folders, with a ``labels`` column in ``metadata.csv``
+    holding each clip's labels joined with ``;`` (empty for a clip with no event, which
+    is kept). ``models ast train`` reads that column back and trains multi-label.
+
     Rows with no label (null, NaN, empty, or ClassLabel's ``-1``; a ``-1`` in a plain
     integer column is a label) are left out, counted in
     the result's ``skipped_unlabeled`` and logged as a warning.
 
     Raises:
         InvalidInputError: On bad ``layout``, a dataset with no usable audio/label
-            column, a label column that holds more than one label per row (lists,
-            for multi-label datasets), or one where no row has a label.
+            column, a label column that holds something other than one label or a list
+            of labels per row, a multi-label pull with ``layout="audiofolder"``, or one
+            where no row has a label.
         CatalogError: On download/materialization failure.
     """
     if layout not in ("both", "audiofolder", "flat"):
@@ -727,19 +746,29 @@ def pull_dataset(
     skipped: dict[str, int] = {}
     skipped_columns: set[str] = set()
     provenance_fields: set[str] = set()
+    multi_label = False
     try:
         for split_name, ds in splits.items():
             audio_col = _detect_audio_column(ds.features, audio_column)
             label_col = _detect_label_column(ds.features, label_column)
             label_feature = ds.features[label_col]
-            _check_single_label(label_feature, label_col)
+            _check_single_label(label_feature, label_col, allow_lists=True)
+            multi = _is_label_list(label_feature)
+            if multi and layout == "audiofolder":
+                raise InvalidInputError(
+                    f"Label column {label_col!r} holds a list of labels per row; a "
+                    "multi-label pull keeps its labels in metadata.csv, so it needs "
+                    "layout both or flat"
+                )
+            multi_label = multi_label or multi
             provenance = _provenance_columns(ds.features, {audio_col, label_col})
             provenance_fields.update(provenance)
             # Rows with no label are left out (and counted) before any audio is decoded.
+            # In a multi-label column an empty list is a clip with no event, and is kept.
             keep = [
                 i
                 for i, value in enumerate(ds[label_col])
-                if not _is_missing_label(value, label_feature)
+                if multi or not _is_missing_label(value, label_feature)
             ]
             missing = len(ds) - len(keep)
             if missing:
@@ -756,13 +785,23 @@ def pull_dataset(
             written = 0
             for idx, example in zip(keep, ds, strict=True):
                 array, sr, path = _extract_audio(example[audio_col])
-                label = _label_to_str(example[label_col], label_feature)
                 stem = Path(path).stem if path else f"{idx:06d}"
                 fname = f"{idx:06d}_{stem}.wav"
-                rel = f"{label}/{fname}" if subdir_by_label else fname
+                if multi:
+                    # Several labels or none: one folder, the labels in metadata.csv.
+                    names = [
+                        _label_to_str(v, label_feature.feature)
+                        for v in example[label_col] or []
+                        if not _is_missing_label(v, label_feature.feature)
+                    ]
+                    rel = fname
+                    row = {"file_name": rel, "labels": ";".join(names), "split": split_name}
+                else:
+                    label = _label_to_str(example[label_col], label_feature)
+                    rel = f"{label}/{fname}" if subdir_by_label else fname
+                    row = {"file_name": rel, "label": label, "split": split_name}
                 out_path = dest_path / rel
                 save_audio(str(out_path), array, sr, format="wav")
-                row = {"file_name": rel, "label": label, "split": split_name}
                 row.update(
                     {out: _provenance_value(example[col]) for out, col in provenance.items()}
                 )
@@ -782,6 +821,35 @@ def pull_dataset(
             f"No row of {repo_id!r} has a label in {columns} "
             f"({sum(skipped.values())} without one), so there is nothing to pull; "
             "pick another column with label_column"
+        )
+
+    if multi_label:
+        if any("label" in r for r in rows):
+            raise InvalidInputError(
+                f"Some splits of {repo_id!r} hold one label per row and others a list; pull "
+                "them one split at a time"
+            )
+        labels = sorted({name for r in rows for name in r["labels"].split(";") if name})
+        metadata_file = None
+        if write_csv and rows:
+            metadata_path = dest_path / "metadata.csv"
+            fields = {"file_name", "labels", "split"} | provenance_fields
+            write_metadata_csv(metadata_path, rows, fields, merge_existing=False)
+            metadata_file = str(metadata_path)
+        empty = sum(1 for r in rows if not r["labels"])
+        logger.info(
+            f"{repo_id}: multi-label, {len(labels)} labels; {empty} of {len(rows)} clips "
+            "have none (no event)"
+        )
+        return PullResult(
+            repo_id=repo_id,
+            dest=str(dest_path),
+            url=f"https://huggingface.co/datasets/{repo_id}",
+            files_written=sum(split_counts.values()),
+            labels=labels,
+            splits=split_counts,
+            metadata_file=metadata_file,
+            skipped_unlabeled=skipped,
         )
 
     label_map = create_label_map([r["label"] for r in rows if r["label"]])
