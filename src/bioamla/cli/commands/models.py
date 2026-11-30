@@ -134,7 +134,7 @@ def ast_predict(
 
     for r in found.predictions:
         span = f"{r.start_time:.2f}-{r.end_time:.2f}s  " if found.segmented else ""
-        line = f"{span}{r.predicted_label} ({r.confidence:.4f})"
+        line = f"{span}{r.predicted_label or '(none)'} ({r.confidence:.4f})"
         if r.top_k_labels is not None:
             ranked = ", ".join(f"{t['label']} {t['confidence']:.4f}" for t in r.top())
             margin = "" if r.margin is None else f"  margin {r.margin:.4f}"

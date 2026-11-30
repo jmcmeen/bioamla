@@ -970,8 +970,12 @@ def predictions_to_annotations(
     excluded = {str(x) for x in (exclude_labels or ())}
     annotations: list[Annotation] = []
     for row in rows:
-        label = str(row.get("label", row.get("prediction", "")) or "")
-        if label in excluded:
+        raw_label = str(row.get("label", row.get("prediction", "")) or "")
+        # A multi-label model joins the labels it detected with ";" and leaves
+        # the field empty when it detected none: one annotation per label.
+        labels = [part for part in (p.strip() for p in raw_label.split(";")) if part]
+        labels = [label for label in labels if label not in excluded]
+        if not labels:
             continue
 
         raw_conf = row.get("confidence")
@@ -981,16 +985,17 @@ def predictions_to_annotations(
 
         start = row.get("start_time", row.get("start"))
         end = row.get("end_time", row.get("stop", row.get("end")))
-        annotation = Annotation(
-            start_time=float(start) if start is not None else 0.0,
-            end_time=float(end) if end is not None else 0.0,
-            label=label,
-            confidence=confidence,
-        )
         source = row.get("filepath") or row.get("file_name") or row.get("source_file")
-        if source:
-            annotation.custom_fields["source_file"] = str(source)
-        annotations.append(annotation)
+        for label in labels:
+            annotation = Annotation(
+                start_time=float(start) if start is not None else 0.0,
+                end_time=float(end) if end is not None else 0.0,
+                label=label,
+                confidence=confidence,
+            )
+            if source:
+                annotation.custom_fields["source_file"] = str(source)
+            annotations.append(annotation)
     return annotations
 
 

@@ -12,7 +12,9 @@ All notable changes to this project are documented here. The format is based on
   `ASTInference` score each class on its own (sigmoid) and report every label at or above
   `--threshold` (`threshold=`, default 0.5), best first. The prediction is those labels joined
   with `;`, empty when none reaches it, so CSV columns are unchanged; JSON adds `labels` with
-  each score. Single-label models predict as before (#427).
+  each score, and `margin` is null. Turning such predictions into annotations gives one
+  annotation per label and skips empty ones; `models ast evaluate` refuses a multi-label model
+  for now. Single-label models predict as before (#427).
 - `catalogs hf pull-dataset` pulls a multi-label dataset instead of refusing its list-valued
   label column: the clips go into one folder (a clip can have several labels or none) and
   `metadata.csv` gets a `labels` column with each clip's labels joined with `;`, empty for a

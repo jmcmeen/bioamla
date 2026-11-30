@@ -43,3 +43,20 @@ class TestPredictionsToAnnotations:
         ]
         anns = predictions_to_annotations(rows, exclude_labels=["background"])
         assert [a.label for a in anns] == ["frog"]
+
+
+class TestMultiLabelPredictions:
+    def test_joined_labels_become_one_annotation_each(self) -> None:
+        rows = [{"start": 0, "stop": 5, "label": "frog;bird", "confidence": 0.9}]
+        anns = predictions_to_annotations(rows)
+        assert [a.label for a in anns] == ["frog", "bird"]
+        assert all(a.start_time == 0 and a.end_time == 5 for a in anns)
+
+    def test_an_empty_prediction_is_skipped(self) -> None:
+        rows = [{"start": 0, "stop": 5, "label": "", "confidence": 0.3}]
+        assert predictions_to_annotations(rows) == []
+
+    def test_excluded_labels_are_dropped_from_a_joined_prediction(self) -> None:
+        rows = [{"start": 0, "stop": 5, "label": "noise;frog"}]
+        anns = predictions_to_annotations(rows, exclude_labels=["noise"])
+        assert [a.label for a in anns] == ["frog"]

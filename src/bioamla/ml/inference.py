@@ -81,7 +81,12 @@ class ASTPredictionResult:
 
     @property
     def margin(self) -> float | None:
-        """Top-1 minus top-2 confidence, when the ranked labels hold at least two."""
+        """Top-1 minus top-2 confidence, when the ranked labels hold at least two.
+
+        ``None`` for a multi-label model: its scores are independent, so the gap
+        between two of them says nothing about how sure the top one is."""
+        if self.detected is not None:
+            return None
         scores = self.top_k_scores or []
         return scores[0] - scores[1] if len(scores) >= 2 else None
 

@@ -75,3 +75,44 @@ def test_the_threshold_must_be_a_score(multi_label_ast) -> None:
 
     with pytest.raises(InvalidInputError, match="between 0 and 1"):
         ASTInference(str(multi_label_ast), device="cpu", threshold=1.5)
+
+
+def test_a_score_exactly_at_the_threshold_is_detected(multi_label_ast, clip) -> None:
+    from bioamla.ml.inference import ASTInference
+
+    # Class "b" has a zero logit, so its score is exactly 0.5.
+    result = ASTInference(str(multi_label_ast), device="cpu", threshold=0.5).predict(clip)
+    assert result.predicted_label == "a;b"
+
+
+def test_a_multi_label_prediction_has_no_margin(multi_label_ast, clip) -> None:
+    from bioamla.ml.inference import ASTInference
+
+    result = ASTInference(str(multi_label_ast), device="cpu").predict(clip, top_k=3)
+    assert result.top_k_scores is not None and len(result.top_k_scores) == 3
+    assert result.margin is None
+    assert result.ranked()["margin"] is None
+
+
+def test_evaluation_refuses_a_multi_label_model(multi_label_ast, clip, tmp_path) -> None:
+    from bioamla.exceptions import InvalidInputError
+    from bioamla.ml.ast_service import evaluate_directory
+
+    truth = tmp_path / "truth.csv"
+    truth.write_text("file_name,label\nclip.wav,a\n")
+    with pytest.raises(InvalidInputError, match="multi-label"):
+        evaluate_directory(str(Path(clip).parent), str(multi_label_ast), str(truth))
+
+
+def test_the_cli_prints_none_for_an_empty_prediction(multi_label_ast, clip) -> None:
+    from click.testing import CliRunner
+
+    from bioamla.cli.cli import cli
+
+    result = CliRunner().invoke(
+        cli,
+        ["models", "ast", "predict", clip, "--model-path", str(multi_label_ast),
+         "--threshold", "0.999"],
+    )  # fmt: skip
+    assert result.exit_code == 0, result.output
+    assert "(none)" in result.output
