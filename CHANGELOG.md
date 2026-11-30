@@ -15,10 +15,16 @@ All notable changes to this project are documented here. The format is based on
   `multi_label_classification`). Evaluation reports cmAP (macro average precision over the
   classes that occur), AUROC, micro and macro F1, and exact-match accuracy as `accuracy`.
   It's on when the label column holds lists; `--multi-label` / `--single-label`
-  (`multi_label=`) set it explicitly. The run reports the saved model's cmAP ("Final eval cmAP",
-  `TrainResult.final_cmap`, and `final_cmap` in `bioamla_run.json`).
+  (`multi_label=`) set it explicitly. The run reports cmAP ("Final eval cmAP", `TrainResult.final_cmap`, and
+  `final_cmap` in `bioamla_run.json`).
   `bioamla.ml.training.multi_label_metrics()` computes the measures; its `threshold` is a
   sigmoid score strictly between 0 and 1 (#425).
+
+### Fixed
+
+- A training run that loads its best checkpoint at the end reports that checkpoint's
+  evaluation (accuracy, loss and cmAP) as its final results and in `bioamla_run.json`, instead
+  of the last evaluation's (#425).
 
 ## [0.5.19] - 2026-11-30
 

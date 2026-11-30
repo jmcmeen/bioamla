@@ -425,6 +425,14 @@ def _multi_hot(row: Any, label_to_id: dict[Any, int], num_labels: int) -> list[f
     return target
 
 
+def _checkpoint_step(path: str | None) -> int | None:
+    """The training step a Trainer checkpoint directory (``.../checkpoint-<step>``) holds."""
+    if not path:
+        return None
+    _, _, step = Path(path).name.rpartition("-")
+    return int(step) if step.isdigit() else None
+
+
 def multi_label_metrics(logits: Any, references: Any, threshold: float = 0.5) -> dict[str, float]:
     """Evaluation measures for a multi-label model.
 
@@ -1783,8 +1791,15 @@ def train_ast(
             Path(best_model_path).mkdir(parents=True, exist_ok=True)
             trainer.save_model(best_model_path)  # with the feature extractor
 
-            # Pull final eval metrics from the trainer's log history (no extra eval pass).
-            for entry in reversed(trainer.state.log_history):
+            # Pull final eval metrics from the trainer's log history (no extra eval pass):
+            # the saved model's evaluation when the best checkpoint was loaded at the end,
+            # otherwise the last one.
+            history = list(trainer.state.log_history)
+            best_step = _checkpoint_step(getattr(trainer.state, "best_model_checkpoint", None))
+            if load_best_model_at_end and best_step is not None:
+                at_best = [e for e in history if e.get("step") == best_step and "eval_loss" in e]
+                history = at_best or history
+            for entry in reversed(history):
                 if final_accuracy is None and "eval_accuracy" in entry:
                     final_accuracy = float(entry["eval_accuracy"])
                 if final_loss is None and "eval_loss" in entry:
@@ -1793,16 +1808,6 @@ def train_ast(
                     final_cmap = float(entry["eval_cmap"])
                 if final_accuracy is not None and final_loss is not None:
                     break
-            # With the best checkpoint loaded by cmAP, report that checkpoint's cmAP,
-            # not the last evaluation's.
-            best_metric = getattr(trainer.state, "best_metric", None)
-            if (
-                final_cmap is not None
-                and load_best_model_at_end
-                and metric_for_best_model == "cmap"
-                and best_metric is not None
-            ):
-                final_cmap = float(best_metric)
             status = "finished"
             # The model is saved, so the run has finished; a failed summary write
             # only warns.

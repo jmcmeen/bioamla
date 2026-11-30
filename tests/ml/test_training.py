@@ -1564,10 +1564,12 @@ class TestTrainAst:
         # The last evaluation scored 0.55, but the best checkpoint (loaded at the end)
         # scored 0.62: the run reports the saved model's cmAP.
         history = [
-            {"eval_accuracy": 0.4, "eval_loss": 0.6, "eval_cmap": 0.62},
-            {"eval_accuracy": 0.5, "eval_loss": 0.5, "eval_cmap": 0.55},
+            {"eval_accuracy": 0.4, "eval_loss": 0.6, "eval_cmap": 0.62, "step": 10},
+            {"eval_accuracy": 0.5, "eval_loss": 0.5, "eval_cmap": 0.55, "step": 20},
         ]
-        fake_trainer.state = SimpleNamespace(log_history=history, best_metric=0.62)
+        fake_trainer.state = SimpleNamespace(
+            log_history=history, best_model_checkpoint=str(tmp_path / "checkpoint-10")
+        )
         fake_trainer.accelerator = None
         trainer_cls = MagicMock(return_value=fake_trainer)
         with (
@@ -1594,6 +1596,7 @@ class TestTrainAst:
         assert metrics["accuracy"] == 1.0 and "cmap" in metrics
         assert best_metric == "cmap"
         assert result.final_cmap == 0.62
+        assert result.final_accuracy == 0.4 and result.final_loss == 0.6  # the same checkpoint
         import json
 
         summary = json.loads((tmp_path / "best_model" / "bioamla_run.json").read_text())
