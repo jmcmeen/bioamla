@@ -519,6 +519,22 @@ class TestMultiLabel:
         assert _multi_label_ids(ints, "tags")[0] == ["1", "2", "10"]  # numbers sort as numbers
 
 
+class TestMultiLabelCsv:
+    def test_a_labels_column_is_read_as_lists(self, tmp_path) -> None:
+        from bioamla.ml.training import _load_csv_dataset
+
+        (tmp_path / "m.csv").write_text("file_name,labels\na.wav,wren;jay\nb.wav,\n")
+        ds, column = _load_csv_dataset(tmp_path / "m.csv", "category")
+        assert column == "labels" and list(ds["labels"]) == [["wren", "jay"], []]
+
+    def test_a_single_label_column_wins_over_labels(self, tmp_path) -> None:
+        from bioamla.ml.training import _load_csv_dataset
+
+        (tmp_path / "m.csv").write_text("file_name,category,labels\na.wav,dog,free text\n")
+        ds, column = _load_csv_dataset(tmp_path / "m.csv", "category")
+        assert column == "category" and list(ds["category"]) == ["dog"]
+
+
 class TestLabelIds:
     """Class names and label ids for a dataset's label column (#380)."""
 

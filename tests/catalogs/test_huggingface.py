@@ -243,6 +243,18 @@ class TestPullDatasetLabels:
         with pytest.raises(InvalidInputError, match="layout both or flat"):
             self._pull(ds, tmp_path / "again", monkeypatch, layout="audiofolder")
 
+    def test_a_label_with_a_semicolon_or_no_labels_at_all_is_refused(
+        self, tmp_path, monkeypatch
+    ) -> None:
+        from datasets import List, Value
+
+        clash = _unlabeled_dataset([["a;b", "c"], ["c"], []], List(Value("string")))
+        with pytest.raises(InvalidInputError, match="'a;b'.*contains ';'"):
+            self._pull(clash, tmp_path / "one", monkeypatch)
+        empty = _unlabeled_dataset([[], []], List(Value("string")))
+        with pytest.raises(InvalidInputError, match="every list is empty"):
+            self._pull(empty, tmp_path / "two", monkeypatch)
+
     def test_a_pulled_multi_label_folder_trains_multi_label(self, tmp_path, monkeypatch) -> None:
         from bioamla.ml.training import _is_list_feature, _load_train_dataset
         from datasets import ClassLabel, List

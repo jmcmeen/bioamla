@@ -276,3 +276,20 @@ __all__ = [
     "OPTIONAL_INAT_FIELDS",
     "REQUIRED_FIELDS",
 ]
+
+
+def refuse_multi_label(fieldnames: Any, what: str, path: Any) -> None:
+    """Refuse a multi-label metadata CSV (a ``labels`` column and no ``label``), which
+    ``what`` (an operation sorting clips by one label) can't handle.
+
+    Raises:
+        DatasetError: If ``fieldnames`` are a multi-label CSV's.
+    """
+    from bioamla.exceptions import DatasetError
+
+    names = set(fieldnames or ())
+    if "labels" in names and not names & {"label", "category"}:
+        raise DatasetError(
+            f"{path} is a multi-label dataset (a labels column, one or several labels or "
+            f"none per clip); {what} sorts clips by a single label and doesn't support it yet"
+        )

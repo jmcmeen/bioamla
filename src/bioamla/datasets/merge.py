@@ -79,7 +79,11 @@ def merge_datasets(
         MergeError: If reading/writing metadata fails.
     """
     from bioamla.common.files import sanitize_filename
-    from bioamla.datasets._metadata import read_metadata_csv, write_metadata_csv
+    from bioamla.datasets._metadata import (
+        read_metadata_csv,
+        refuse_multi_label,
+        write_metadata_csv,
+    )
 
     if not dataset_paths:
         raise InvalidInputError("At least one dataset path must be provided")
@@ -140,6 +144,7 @@ def merge_datasets(
                 logger.info(f"Processing dataset: {dataset_path}")
 
             source_rows, source_fieldnames = read_metadata_csv(source_metadata_path)
+            refuse_multi_label(source_fieldnames, "merge", source_metadata_path)
             all_fieldnames.update(source_fieldnames)
 
             for row in source_rows:

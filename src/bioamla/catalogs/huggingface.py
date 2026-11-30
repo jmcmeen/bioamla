@@ -794,6 +794,12 @@ def pull_dataset(
                         for v in example[label_col] or []
                         if not _is_missing_label(v, label_feature.feature)
                     ]
+                    clash = next((n for n in names if ";" in n), None)
+                    if clash is not None:
+                        raise InvalidInputError(
+                            f"The label {clash!r} (row {idx} of {split_name!r}) contains ';', "
+                            "which separates a clip's labels in metadata.csv"
+                        )
                     rel = fname
                     row = {"file_name": rel, "labels": ";".join(names), "split": split_name}
                 else:
@@ -830,6 +836,11 @@ def pull_dataset(
                 "them one split at a time"
             )
         labels = sorted({name for r in rows for name in r["labels"].split(";") if name})
+        if not labels:
+            raise InvalidInputError(
+                f"No clip of {repo_id!r} has a label (every list is empty), so there is "
+                "nothing to train on; pick another column with label_column"
+            )
         metadata_file = None
         if write_csv and rows:
             metadata_path = dest_path / "metadata.csv"

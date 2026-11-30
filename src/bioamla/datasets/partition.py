@@ -20,6 +20,7 @@ from typing import Any
 from bioamla.common.files import sanitize_filename
 from bioamla.datasets._metadata import (
     read_metadata_csv,
+    refuse_multi_label,
     resolve_metadata_path,
     write_metadata_csv,
 )
@@ -103,7 +104,8 @@ def partition_dataset(
     if not metadata_path.exists():
         raise NotFoundError(f"Metadata file not found: {metadata_path}")
 
-    rows, _ = read_metadata_csv(metadata_path)
+    rows, fieldnames = read_metadata_csv(metadata_path)
+    refuse_multi_label(fieldnames, "partition", metadata_path)
     if not rows:
         raise DatasetError(f"No rows in {metadata_path}")
 

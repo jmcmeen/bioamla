@@ -923,14 +923,15 @@ def _load_csv_dataset(train_path: Path, category_label_column: str):
         )
 
     label_col = None
-    for col in ["label", "labels", "category", "class", "species", category_label_column]:
+    # labels (a multi-label CSV) only when no single-label column is there.
+    for col in ["label", "category", "class", "species", category_label_column, "labels"]:
         if col in df.columns:
             label_col = col
             break
     if label_col is None:
         raise TrainingError(
             "CSV must have a label column (tried: label, category, class, species, "
-            f"{category_label_column}). Found columns: {list(df.columns)}"
+            f"{category_label_column}, labels). Found columns: {list(df.columns)}"
         )
 
     category_label_column = label_col

@@ -12,7 +12,10 @@ All notable changes to this project are documented here. The format is based on
   label column: the clips go into one folder (a clip can have several labels or none) and
   `metadata.csv` gets a `labels` column with each clip's labels joined with `;`, empty for a
   clip with no event. `models ast train` on that folder reads the column back as lists and
-  trains multi-label (#426).
+  trains multi-label (a CSV's `labels` column is used only when it has no single-label column).
+  A label containing `;`, or a pull where every clip's list is empty, is refused, and
+  `dataset partition` and `merge` refuse a multi-label folder, since they sort clips by one
+  label (#426).
 - Multi-label training: `models ast train` (and `train_ast()`) trains on a label column that
   holds a list of labels per row, such as BirdSet's `ebird_code_multilabel` or FSD50K's
   `labels`, instead of refusing it. An empty list means no event. The model scores each class
