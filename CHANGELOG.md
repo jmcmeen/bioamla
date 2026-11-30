@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.18] - 2026-11-30
+
 ### Added
 
 - A Hugging Face dataset subset that's a folder of audio files, not Parquet, can be picked:
@@ -1564,7 +1566,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.17...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.18...HEAD
+[0.5.18]: https://github.com/jmcmeen/bioamla/compare/v0.5.17...v0.5.18
 [0.5.17]: https://github.com/jmcmeen/bioamla/compare/v0.5.16...v0.5.17
 [0.5.16]: https://github.com/jmcmeen/bioamla/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/jmcmeen/bioamla/compare/v0.5.14...v0.5.15
