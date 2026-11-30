@@ -727,13 +727,35 @@ class TestLoadTrainDatasetRouting:
         with caplog.at_level("INFO", logger="bioamla.ml.training"):
             renamed = _use_audio_column(ds, None, "species", "owner/ds")
         assert "audio" in renamed.column_names and "recording" not in renamed.column_names
-        assert "'recording' as the audio" in caplog.text
+        assert "using the column 'recording' as the audio" in caplog.text
         both = _use_audio_column(DatasetDict(train=ds, test=ds), None, "species", "owner/ds")
         assert all("audio" in part.column_names for part in both.values())
 
         ds.to_parquet(tmp_path / "train-00000-of-00001.parquet")  # a Hub export, kept typed
         loaded, _ = _load_train_dataset(str(tmp_path), "train", "species")
         assert "audio" in _use_audio_column(loaded, None, "species", str(tmp_path)).column_names
+
+    def test_each_split_finds_its_own_audio_column(self) -> None:
+        from bioamla.ml.training import _use_audio_column
+        from datasets import Audio, Dataset, DatasetDict, Features, Value
+
+        def split(column, extra=None):
+            data = {column: [{"bytes": b"0", "path": "0.wav"}], "label": ["x"]}
+            feats = {column: Audio(decode=False), "label": Value("string")}
+            if extra:
+                data[extra] = ["name.wav"]
+                feats[extra] = Value("string")
+            return Dataset.from_dict(data, features=Features(feats))
+
+        both = _use_audio_column(
+            DatasetDict(train=split("audio"), test=split("rec", extra="audio")),
+            None, "label", "owner/ds",
+        )  # fmt: skip
+        assert all(isinstance(p.features["audio"], Audio) for p in both.values())
+        no_audio = Dataset.from_dict({"clip": ["a"], "label": ["x"]})
+        with pytest.raises(TrainingError, match=r"\[test\]: No audio column"):
+            _use_audio_column(DatasetDict(train=split("audio"), test=no_audio),
+                              None, "label", "owner/ds")  # fmt: skip
 
     def test_the_audio_column_can_be_named(self, tmp_path) -> None:
         from bioamla.ml.training import _use_audio_column

@@ -474,12 +474,9 @@ def _use_audio_column(dataset, audio_column: str | None, label_column: str, trai
 
     Raises:
         TrainingError: If ``audio_column`` isn't a column, is the label column, or is
-            given for a CSV or folder dataset; if no column holds audio; or if the
-            splits name their audio column differently.
+            given for a CSV or folder dataset; or if a split has no column holding audio.
     """
-    from bioamla.catalogs.huggingface import _detect_audio_column
-    from bioamla.exceptions import InvalidInputError
-    from datasets import Audio, Dataset
+    from datasets import Dataset, DatasetDict
 
     path = Path(train_dataset).expanduser()
     parquet = path.suffix.lower() == ".parquet" or (
@@ -494,37 +491,52 @@ def _use_audio_column(dataset, audio_column: str | None, label_column: str, trai
     if audio_column is not None and audio_column == label_column:
         raise TrainingError(f"audio_column and the label column are both {label_column!r}")
 
-    parts = [dataset] if isinstance(dataset, Dataset) else list(dataset.values())
-    features = parts[0].features
+    if isinstance(dataset, Dataset):
+        return _audio_column_of(dataset, audio_column, label_column, train_dataset)
+    # Each split on its own: an eval split's shards may name their columns differently.
+    return DatasetDict(
+        {
+            name: _audio_column_of(part, audio_column, label_column, f"{train_dataset} [{name}]")
+            for name, part in dataset.items()
+        }
+    )
+
+
+def _audio_column_of(part, audio_column: str | None, label_column: str, where: str):
+    """One split of :func:`_use_audio_column`."""
+    from bioamla.catalogs.huggingface import _detect_audio_column
+    from bioamla.exceptions import InvalidInputError
+    from datasets import Audio
+
+    features = part.features
     audio_features = [name for name, f in features.items() if isinstance(f, Audio)]
     if audio_column is None and (
         isinstance(features.get("audio"), Audio) or ("audio" in features and not audio_features)
     ):
-        return dataset
+        others = [f for f in audio_features if f != "audio"]
+        if others:
+            logger.info(f"{where}: also holding audio, not used: {', '.join(others)}")
+        return part
     try:
         name = _detect_audio_column(features, audio_column)
     except InvalidInputError as e:
         raise TrainingError(
-            f"{e}. Its columns: {list(features)}; name the audio column with audio_column "
-            "(--audio-column)"
+            f"{where}: {e}. Its columns: {list(features)}; name the audio column with "
+            "audio_column (--audio-column)"
         ) from e
-    if any(name not in part.column_names for part in parts):
-        raise TrainingError(
-            f"The splits of {train_dataset} don't all have the audio column {name!r}"
-        )
     if name == "audio":
-        return dataset
+        return part
     if "audio" in features:  # a column called audio that isn't the audio
         if label_column == "audio":
             raise TrainingError(
-                f"The label column is called 'audio' and the audio is in {name!r}; rename the "
-                "label column first"
+                f"{where}: the label column is called 'audio' and the audio is in {name!r}; "
+                "rename the label column first"
             )
-        dataset = dataset.remove_columns("audio")
+        part = part.remove_columns("audio")
     others = [f for f in audio_features if f != name]
     note = f" (also holding audio, not used: {', '.join(others)})" if others else ""
-    logger.info(f"Using the column {name!r} as the audio{note}")
-    return dataset.rename_column(name, "audio")
+    logger.info(f"{where}: using the column {name!r} as the audio{note}")
+    return part.rename_column(name, "audio")
 
 
 def _check_eval_split(train_dataset: str, split: str, eval_split: str) -> None:
