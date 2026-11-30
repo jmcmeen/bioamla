@@ -464,24 +464,42 @@ def _same_label_kind(a: Any, b: Any) -> bool:
     return kind(a.dtype) == kind(b.dtype)
 
 
-def _use_audio_column(dataset, audio_column: str | None):
+def _use_audio_column(dataset, audio_column: str | None, label_column: str, train_dataset: str):
     """``dataset`` with its audio in the column ``audio``, where training looks for it.
 
     A Hub dataset (or Parquet files) may keep the audio under another name
     (``recording``, ``path``, ``wav``): the column with an ``Audio`` feature is used, or
     ``audio_column`` when given, and renamed (a metadata change, nothing is rewritten).
-    Local CSV and folder datasets already have an ``audio`` column of file paths.
+    Local CSV and folder datasets already have an ``audio`` column of resolved paths.
 
     Raises:
-        TrainingError: If ``audio_column`` isn't a column, or no column holds audio.
+        TrainingError: If ``audio_column`` isn't a column, is the label column, or is
+            given for a CSV or folder dataset; if no column holds audio; or if the
+            splits name their audio column differently.
     """
     from bioamla.catalogs.huggingface import _detect_audio_column
     from bioamla.exceptions import InvalidInputError
-    from datasets import Dataset
+    from datasets import Audio, Dataset
 
-    first = dataset if isinstance(dataset, Dataset) else next(iter(dataset.values()))
-    features = first.features
-    if audio_column is None and "audio" in features:
+    path = Path(train_dataset).expanduser()
+    parquet = path.suffix.lower() == ".parquet" or (
+        path.is_dir() and not (path / "metadata.csv").exists() and bool(_parquet_files(path))
+    )
+    local_paths = path.exists() and not parquet  # a CSV or folder: resolved file paths
+    if audio_column is not None and local_paths:
+        raise TrainingError(
+            "audio_column (--audio-column) applies to a Hugging Face dataset or Parquet "
+            f"files; {train_dataset} gives its audio as file paths already"
+        )
+    if audio_column is not None and audio_column == label_column:
+        raise TrainingError(f"audio_column and the label column are both {label_column!r}")
+
+    parts = [dataset] if isinstance(dataset, Dataset) else list(dataset.values())
+    features = parts[0].features
+    audio_features = [name for name, f in features.items() if isinstance(f, Audio)]
+    if audio_column is None and (
+        isinstance(features.get("audio"), Audio) or ("audio" in features and not audio_features)
+    ):
         return dataset
     try:
         name = _detect_audio_column(features, audio_column)
@@ -490,11 +508,22 @@ def _use_audio_column(dataset, audio_column: str | None):
             f"{e}. Its columns: {list(features)}; name the audio column with audio_column "
             "(--audio-column)"
         ) from e
+    if any(name not in part.column_names for part in parts):
+        raise TrainingError(
+            f"The splits of {train_dataset} don't all have the audio column {name!r}"
+        )
     if name == "audio":
         return dataset
     if "audio" in features:  # a column called audio that isn't the audio
+        if label_column == "audio":
+            raise TrainingError(
+                f"The label column is called 'audio' and the audio is in {name!r}; rename the "
+                "label column first"
+            )
         dataset = dataset.remove_columns("audio")
-    logger.info(f"Using the column {name!r} as the audio")
+    others = [f for f in audio_features if f != name]
+    note = f" (also holding audio, not used: {', '.join(others)})" if others else ""
+    logger.info(f"Using the column {name!r} as the audio{note}")
     return dataset.rename_column(name, "audio")
 
 
@@ -1061,7 +1090,7 @@ def train_ast(
     )
     if eval_split is not None:
         dataset = _with_eval_split(dataset, train_dataset, split, eval_split, label_column_option)
-    dataset = _use_audio_column(dataset, audio_column)
+    dataset = _use_audio_column(dataset, audio_column, category_label_column, train_dataset)
     fixed_eval = "test"
     if isinstance(dataset, DatasetDict) and "test" not in dataset and "validation" in dataset:
         # Fixed splits with only a validation split: evaluate on it.
