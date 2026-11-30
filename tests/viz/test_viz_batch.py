@@ -87,6 +87,7 @@ class TestBatchBackend:
             batch_generate_spectrograms(str(tmp_path / "missing"), str(tmp_path), backend="gpu")
 
     def test_librosa_never_imports_torch(self, test_audio_dir: str, tmp_path) -> None:
+        pytest.importorskip("torch")  # without torch this can't fail
         import subprocess
         import sys
 

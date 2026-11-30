@@ -51,12 +51,12 @@ def batch_generate_spectrograms(
     dpi: int = PICTURE_DPI,
     format: str = "png",
     show_colorbar: bool = True,
-    backend: BackendChoice = "auto",
     recursive: bool = True,
     verbose: bool = True,
     on_progress: OnProgress | None = None,
     max_workers: int = 1,
     continue_on_error: bool = True,
+    backend: BackendChoice = "auto",
 ) -> dict:
     """
     Generate spectrograms for all audio files in a directory.
@@ -79,13 +79,13 @@ def batch_generate_spectrograms(
         format: Output format ('png' or 'jpg').
         show_colorbar: Show axes, title and colorbar (as
             :func:`~bioamla.viz.generate_spectrogram`); ``False`` gives the bare image.
-        backend: Spectrogram compute backend, as in
-            :func:`~bioamla.viz.generate_spectrogram`: ``"librosa"`` never imports torch.
         recursive: Whether to search subdirectories.
         verbose: Whether to log progress at INFO level.
         on_progress: Optional ``(completed, total)`` progress callback.
         max_workers: Worker threads; 1 runs sequentially.
         continue_on_error: Keep going after a file fails (else raise its error).
+        backend: Spectrogram compute backend, as in
+            :func:`~bioamla.viz.generate_spectrogram`: ``"librosa"`` never imports torch.
 
     Returns:
         Statistics dict with ``files_processed``, ``files_failed``, ``output_dir``,
