@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.20] - 2026-11-30
+
 ### Added
 
 - Multi-label training: `models ast train` (and `train_ast()`) trains on a label column that
@@ -1597,7 +1599,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.19...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.20...HEAD
+[0.5.20]: https://github.com/jmcmeen/bioamla/compare/v0.5.19...v0.5.20
 [0.5.19]: https://github.com/jmcmeen/bioamla/compare/v0.5.18...v0.5.19
 [0.5.18]: https://github.com/jmcmeen/bioamla/compare/v0.5.17...v0.5.18
 [0.5.17]: https://github.com/jmcmeen/bioamla/compare/v0.5.16...v0.5.17
