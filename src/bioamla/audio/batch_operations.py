@@ -322,6 +322,7 @@ class BatchVisualizeRequest(BatchRequest):
         cmap: Colormap name.
         dpi: Image DPI.
         legend: Show axes, title and colorbar.
+        backend: Spectrogram compute backend: ``auto``, ``librosa`` or ``torch``.
         verbose: Log each file at INFO level.
     """
 
@@ -333,6 +334,7 @@ class BatchVisualizeRequest(BatchRequest):
     cmap: str = PICTURE_CMAP
     dpi: int = PICTURE_DPI
     legend: bool = True
+    backend: Literal["auto", "librosa", "torch"] = "auto"
     verbose: bool = True
 
 
@@ -351,6 +353,7 @@ def batch_audio_visualize_op(
         cmap=request.cmap,
         dpi=request.dpi,
         legend=request.legend,
+        backend=request.backend,
         verbose=request.verbose,
         on_progress=context.progress,
     )

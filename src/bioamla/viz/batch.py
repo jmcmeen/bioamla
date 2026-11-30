@@ -24,6 +24,7 @@ from bioamla.common.constants import (
 )
 from bioamla.exceptions import NotFoundError
 from bioamla.protocols import OnProgress
+from bioamla.viz._backend import BackendChoice
 from bioamla.viz.core import (
     VisualizationType,
     WindowType,
@@ -55,6 +56,7 @@ def batch_generate_spectrograms(
     on_progress: OnProgress | None = None,
     max_workers: int = 1,
     continue_on_error: bool = True,
+    backend: BackendChoice = "auto",
 ) -> dict:
     """
     Generate spectrograms for all audio files in a directory.
@@ -82,6 +84,8 @@ def batch_generate_spectrograms(
         on_progress: Optional ``(completed, total)`` progress callback.
         max_workers: Worker threads; 1 runs sequentially.
         continue_on_error: Keep going after a file fails (else raise its error).
+        backend: Spectrogram compute backend, as in
+            :func:`~bioamla.viz.generate_spectrogram`: ``"librosa"`` never imports torch.
 
     Returns:
         Statistics dict with ``files_processed``, ``files_failed``, ``output_dir``,
@@ -90,8 +94,10 @@ def batch_generate_spectrograms(
     Raises:
         NotFoundError: If the input directory does not exist.
     """
+    from bioamla.viz._backend import check_backend
     from bioamla.viz.core import check_picture_settings
 
+    check_backend(backend)
     check_picture_settings(n_fft=n_fft, hop_length=hop_length, n_mels=n_mels, n_mfcc=n_mfcc,
                            cmap=cmap, dpi=dpi)  # fmt: skip
     in_dir = Path(input_dir)
@@ -144,6 +150,7 @@ def batch_generate_spectrograms(
             dpi=dpi,
             format=format,
             show_colorbar=show_colorbar,
+            backend=backend,
         )
         if verbose:
             logger.info(f"  Generated: {output_path}")

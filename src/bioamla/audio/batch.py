@@ -755,6 +755,7 @@ def batch_visualize(
     cmap: str = PICTURE_CMAP,
     dpi: int = PICTURE_DPI,
     legend: bool = True,
+    backend: str = "auto",
     verbose: bool = True,
     on_progress: OnProgress | None = None,
 ) -> BatchResult:
@@ -782,6 +783,7 @@ def batch_visualize(
         cmap=cmap,
         dpi=dpi,
         show_colorbar=legend,
+        backend=backend,
         recursive=config.recursive,
         verbose=verbose,
         on_progress=on_progress,

@@ -568,6 +568,18 @@ def test_audio_visualize_dir(runner, test_audio_dir, tmp_path, mocker):
     assert "Processed 3 files" in result.output
 
 
+def test_audio_visualize_backend(runner, test_audio_dir, tmp_path, mocker):
+    gen = mocker.patch(
+        "bioamla.viz.batch_generate_spectrograms",
+        return_value={"files_processed": 3, "files_failed": 0},
+    )
+    out = tmp_path / "viz"
+    args = ["batch", "audio", "visualize", "--input-dir", test_audio_dir, "--output-dir", str(out)]
+    result = runner.invoke(cli, [*args, "--backend", "librosa"])
+    assert result.exit_code == 0, result.output
+    assert gen.call_args.kwargs["backend"] == "librosa"
+
+
 def test_audio_visualize_requires_output(runner, test_audio_dir):
     result = runner.invoke(cli, ["batch", "audio", "visualize", "--input-dir", test_audio_dir])
     assert result.exit_code != 0

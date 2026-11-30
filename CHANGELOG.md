@@ -18,6 +18,13 @@ All notable changes to this project are documented here. The format is based on
   accuracy. `pull-dataset` warns when every clip has the same label, and that a sliced split
   takes the first rows in the dataset's order (#417).
 
+### Added
+
+- `audio visualize` and `batch audio visualize` take `--backend auto|librosa|torch` (as do the
+  `audio.visualize` and `batch.audio.visualize` operations, `batch_visualize()` and
+  `batch_generate_spectrograms()`). They always ran `auto`, which imports torch to look for a
+  CUDA GPU; `librosa` draws on the CPU without importing it (#400).
+
 ## [0.5.13] - 2026-11-30
 
 ### Fixed

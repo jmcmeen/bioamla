@@ -9562,6 +9562,16 @@
             "title": "Legend",
             "default": true
           },
+          "backend": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "librosa",
+              "torch"
+            ],
+            "title": "Backend",
+            "default": "auto"
+          },
           "boxes": {
             "items": {
               "$ref": "#/components/schemas/VisualizeBox"
@@ -9589,7 +9599,7 @@
           "output"
         ],
         "title": "AudioVisualizeRequest",
-        "description": "A spectrogram, MFCC or waveform image of a file.\n\nAttributes:\n    file: The audio file.\n    output: The image file to write.\n    viz_type: ``mel``, ``stft``, ``mfcc`` or ``waveform``.\n    n_fft: FFT window size.\n    hop_length: Hop length.\n    n_mels: Mel bands.\n    n_mfcc: MFCCs.\n    cmap: Colormap name.\n    dpi: Image DPI.\n    legend: Show axes, title and colorbar.\n    boxes: Regions to outline (seconds, Hz).\n    annotations: An annotation file (any format bioamla reads) whose\n        annotations are outlined too, labelled."
+        "description": "A spectrogram, MFCC or waveform image of a file.\n\nAttributes:\n    file: The audio file.\n    output: The image file to write.\n    viz_type: ``mel``, ``stft``, ``mfcc`` or ``waveform``.\n    n_fft: FFT window size.\n    hop_length: Hop length.\n    n_mels: Mel bands.\n    n_mfcc: MFCCs.\n    cmap: Colormap name.\n    dpi: Image DPI.\n    legend: Show axes, title and colorbar.\n    backend: Spectrogram compute backend: ``auto``, ``librosa`` or ``torch``.\n    boxes: Regions to outline (seconds, Hz).\n    annotations: An annotation file (any format bioamla reads) whose\n        annotations are outlined too, labelled."
       },
       "AugmentRequest": {
         "properties": {
@@ -11210,6 +11220,16 @@
             "title": "Legend",
             "default": true
           },
+          "backend": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "librosa",
+              "torch"
+            ],
+            "title": "Backend",
+            "default": "auto"
+          },
           "verbose": {
             "type": "boolean",
             "title": "Verbose",
@@ -11219,7 +11239,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "BatchVisualizeRequest",
-        "description": "A spectrogram, MFCC or waveform image of every file (directory mode).\n\nThe drawing settings and their defaults are ``audio.visualize``'s, so both draw\nthe same picture of a file (as PNG; boxes and annotations are single-file only).\n\nAttributes:\n    plot_type: ``mel``, ``stft``, ``mfcc`` or ``waveform``.\n    n_fft: FFT window size.\n    hop_length: Hop length.\n    n_mels: Mel bands.\n    n_mfcc: MFCCs.\n    cmap: Colormap name.\n    dpi: Image DPI.\n    legend: Show axes, title and colorbar.\n    verbose: Log each file at INFO level."
+        "description": "A spectrogram, MFCC or waveform image of every file (directory mode).\n\nThe drawing settings and their defaults are ``audio.visualize``'s, so both draw\nthe same picture of a file (as PNG; boxes and annotations are single-file only).\n\nAttributes:\n    plot_type: ``mel``, ``stft``, ``mfcc`` or ``waveform``.\n    n_fft: FFT window size.\n    hop_length: Hop length.\n    n_mels: Mel bands.\n    n_mfcc: MFCCs.\n    cmap: Colormap name.\n    dpi: Image DPI.\n    legend: Show axes, title and colorbar.\n    backend: Spectrogram compute backend: ``auto``, ``librosa`` or ``torch``.\n    verbose: Log each file at INFO level."
       },
       "BioIndexRequest": {
         "properties": {
