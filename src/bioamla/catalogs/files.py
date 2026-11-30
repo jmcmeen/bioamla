@@ -401,6 +401,7 @@ def check_dataset_push(
     """
     from bioamla.catalogs import huggingface as hf
     from bioamla.datasets import (
+        card_was_edited,
         dataset_card_text,
         files_to_redact,
         hub_license_id,
@@ -435,9 +436,13 @@ def check_dataset_push(
         if readme.is_symlink() or not readme.is_file():
             reason = f"{readme} isn't a regular file, so no dataset card can be written to it"
         elif not is_generated_card(readme):
+            edited = card_was_edited(readme.read_text(encoding="utf-8", errors="replace"))
             reason = (
-                f"{readme} wasn't written by bioamla, and the generated dataset card would "
-                "replace it"
+                f"{readme} was written by bioamla but edited since, and a new card would "
+                "replace the edits"
+                if edited
+                else f"{readme} wasn't written by bioamla, and the generated dataset card "
+                "would replace it"
             )
         if reason is not None:
             card_due = False  # the push stops here: plan the rest as if --no-card
