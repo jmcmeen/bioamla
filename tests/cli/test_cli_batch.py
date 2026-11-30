@@ -731,6 +731,17 @@ def test_models_predict_dir(runner, test_audio_dir, tmp_path, mocker):
     assert (out / "predictions.json").exists()
 
 
+def test_models_predict_threshold(runner, test_audio_dir, tmp_path, mocker):
+    res = _result()
+    res.metadata = {"predictions": []}
+    fn = mocker.patch("bioamla.ml.batch.batch_predict_files", return_value=res)
+    args = ["batch", "models", "predict", "--input-dir", test_audio_dir,
+            "--output-dir", str(tmp_path / "out"), "-m", "some/model", "--threshold", "0.3"]  # fmt: skip
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 0, result.output
+    assert fn.call_args.kwargs["threshold"] == 0.3
+
+
 def test_models_predict_requires_model(runner, test_audio_dir):
     result = runner.invoke(cli, ["batch", "models", "predict", "--input-dir", test_audio_dir])
     assert result.exit_code != 0

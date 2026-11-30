@@ -48,6 +48,7 @@ class PredictRequest:
         segment_duration: Classify N-second segments (0: the whole file).
         overlap: Overlap between segments (s).
         min_confidence: Leave out predictions below this.
+        threshold: For a multi-label model, the score a label needs to be reported.
         output: A CSV to save the predictions to.
         resample_freq: The model's sample rate.
         top_k: Also rank each prediction's ``top_k`` most likely labels, with the
@@ -59,6 +60,7 @@ class PredictRequest:
     segment_duration: int = 0
     overlap: int = 0
     min_confidence: float = 0.0
+    threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     output: PathStr | None = None
     resample_freq: int = 16000
     top_k: int = Field(default=0, ge=0)
@@ -75,6 +77,7 @@ def predict_op(request: PredictRequest, context: OperationContext) -> Any:
         segment_duration=request.segment_duration,
         overlap=request.overlap,
         min_confidence=request.min_confidence,
+        threshold=request.threshold,
         resample_freq=request.resample_freq,
         output=request.output,
         top_k=request.top_k,

@@ -65,6 +65,14 @@ def ast_init_config(output: str, force: bool) -> None:
     "--min-confidence", default=0.0, type=float, help="Drop predictions below this confidence"
 )
 @click.option(
+    "--threshold",
+    default=0.5,
+    show_default=True,
+    type=click.FloatRange(0.0, 1.0),
+    help="For a multi-label model: report every label scoring at least this (0-1); "
+    "the prediction lists them joined with ';', empty when none does",
+)
+@click.option(
     "--output",
     "-o",
     default=None,
@@ -85,6 +93,7 @@ def ast_predict(
     segment_duration: int,
     overlap: int,
     min_confidence: float,
+    threshold: float,
     output: str | None,
     resample_freq: int,
     top_k: int,
@@ -111,6 +120,7 @@ def ast_predict(
         segment_duration=segment_duration,
         overlap=overlap,
         min_confidence=min_confidence,
+        threshold=threshold,
         output=output,
         resample_freq=resample_freq,
         top_k=top_k,

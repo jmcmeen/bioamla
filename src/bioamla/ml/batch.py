@@ -46,6 +46,7 @@ def batch_predict_files(
     *,
     top_k: int = 0,
     min_confidence: float = 0.0,
+    threshold: float = 0.5,
     resample_freq: int = 16000,
     recursive: bool = True,
     max_workers: int = 1,
@@ -67,6 +68,7 @@ def batch_predict_files(
         top_k: Rank each prediction's ``top_k`` most likely labels (``top`` and
             ``margin``, as :func:`bioamla.ml.classify_file` reports them; 0: don't).
         min_confidence: Leave out files whose prediction is below this probability.
+        threshold: For a multi-label model, the score a label needs to be reported.
         resample_freq: Target sample rate.
         recursive: Search subdirectories.
         max_workers: Worker count (kept at 1 in practice — the model is shared).
@@ -88,7 +90,7 @@ def batch_predict_files(
     from bioamla.ml.inference import ASTInference
 
     files = discover_files(in_dir, recursive=recursive, file_filter=_audio_filter)
-    inference = ASTInference(model_path=model_path, sample_rate=resample_freq)
+    inference = ASTInference(model_path=model_path, sample_rate=resample_freq, threshold=threshold)
 
     predictions: list = []
 
@@ -130,6 +132,7 @@ def batch_predict_segments(
     overlap: int = 0,
     top_k: int = 0,
     min_confidence: float = 0.0,
+    threshold: float = 0.5,
     resample_freq: int = 16000,
     recursive: bool = True,
     max_workers: int = 1,
@@ -154,6 +157,7 @@ def batch_predict_segments(
         top_k: Also rank each segment's ``top_k`` most likely labels (``margin`` and
             ``top`` columns, as ``models ast predict --top-k`` writes them).
         min_confidence: Drop segments whose prediction is below this probability.
+        threshold: For a multi-label model, the score a label needs to be reported.
         resample_freq: Target sample rate.
         recursive: Search subdirectories.
         max_workers: Worker count (kept at 1 in practice — the model is shared).
@@ -175,7 +179,7 @@ def batch_predict_segments(
     from bioamla.ml.inference import ASTInference
 
     files = discover_files(in_dir, recursive=recursive, file_filter=_audio_filter)
-    inference = ASTInference(model_path=model_path, sample_rate=resample_freq)
+    inference = ASTInference(model_path=model_path, sample_rate=resample_freq, threshold=threshold)
 
     segments: list = []
 
@@ -317,6 +321,7 @@ def batch_predict(
     model_path: str,
     top_k: int = 0,
     min_confidence: float = 0.0,
+    threshold: float = 0.5,
     segment_duration: int = 0,
     overlap: int = 0,
     on_progress: OnProgress | None = None,
@@ -340,6 +345,7 @@ def batch_predict(
             ``margin`` and ``top`` (``label:confidence;...``) columns per segment. 0
             leaves them out.
         min_confidence: Leave out predictions below this confidence.
+        threshold: For a multi-label model, the score a label needs to be reported.
         segment_duration: Classify N-second segments (0: whole files).
         overlap: Overlap between segments (s).
         on_progress: ``(done, total)`` callback.
@@ -357,7 +363,7 @@ def batch_predict(
             from bioamla.ml.inference import ASTInference
 
             context = config_csv_context(config)  # read (and check) the CSV first
-            inference = ASTInference(model_path=model_path)
+            inference = ASTInference(model_path=model_path, threshold=threshold)
 
             def _predict_segments(path: Path) -> list[dict]:
                 results = inference.predict_segments(
@@ -390,6 +396,7 @@ def batch_predict(
             overlap=overlap,
             top_k=top_k,
             min_confidence=min_confidence,
+            threshold=threshold,
             recursive=config.recursive,
             max_workers=config.max_workers,
             continue_on_error=config.continue_on_error,
@@ -407,7 +414,7 @@ def batch_predict(
         from bioamla.ml.inference import ASTInference
 
         context = config_csv_context(config)
-        inference = ASTInference(model_path=model_path)
+        inference = ASTInference(model_path=model_path, threshold=threshold)
         by_path: dict[str, dict] = {}
 
         def _process(path: Path) -> None:
@@ -437,6 +444,7 @@ def batch_predict(
             model_path=model_path,
             top_k=top_k,
             min_confidence=min_confidence,
+            threshold=threshold,
             recursive=config.recursive,
             max_workers=config.max_workers,
             continue_on_error=config.continue_on_error,

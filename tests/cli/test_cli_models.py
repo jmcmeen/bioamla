@@ -88,6 +88,19 @@ def test_ast_predict_min_confidence(runner: CliRunner, test_audio_path) -> None:
     assert "frog" not in result.output
 
 
+def test_ast_predict_threshold(runner: CliRunner, test_audio_path) -> None:
+    inst = MagicMock()
+    inst.predict.return_value = _pred()
+    with patch("bioamla.ml.inference.ASTInference", return_value=inst) as cls:
+        result = runner.invoke(
+            cli, ["models", "ast", "predict", test_audio_path, "--threshold", "0.3"]
+        )
+    assert result.exit_code == 0, result.output
+    assert cls.call_args.kwargs["threshold"] == 0.3
+    bad = runner.invoke(cli, ["models", "ast", "predict", test_audio_path, "--threshold", "2"])
+    assert bad.exit_code != 0
+
+
 def test_ast_predict_error(runner: CliRunner, test_audio_path) -> None:
     with patch("bioamla.ml.inference.ASTInference", side_effect=ModelError("load failed")):
         result = runner.invoke(cli, ["models", "ast", "predict", test_audio_path])
