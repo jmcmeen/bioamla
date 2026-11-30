@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Multi-label training: `models ast train` (and `train_ast()`) trains on a label column that
+  holds a list of labels per row, such as BirdSet's `ebird_code_multilabel` or FSD50K's
+  `labels`, instead of refusing it. An empty list means no event. The model scores each class
+  on its own (sigmoid outputs, binary cross-entropy; its config says
+  `multi_label_classification`). Evaluation reports cmAP (macro average precision over the
+  classes that occur), AUROC, micro and macro F1, and exact-match accuracy as `accuracy`.
+  It's on when the label column holds lists; `--multi-label` / `--single-label`
+  (`multi_label=`) set it explicitly. `bioamla.ml.training.multi_label_metrics()` computes the
+  measures (#425).
+
 ## [0.5.19] - 2026-11-30
 
 ### Added

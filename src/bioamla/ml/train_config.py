@@ -214,6 +214,7 @@ AST_TRAIN_DEFAULTS: dict = {
     "category_label_column": "category",
     "audio_column": None,
     "event_column": None,
+    "multi_label": None,
     "report_to": "tensorboard",
     "learning_rate": 5.0e-5,
     "push_to_hub": False,
@@ -320,11 +321,16 @@ _OPTIONAL_STR = {
 }
 
 
+_OPTIONAL_BOOL = {"multi_label"}
+
+
 def _check_option(name: str, value: object) -> None:
     """Refuse a value of the wrong type for ``name`` (as its default's), or a
     probability outside 0-1."""
     default = AST_TRAIN_DEFAULTS[name]
-    if name in _OPTIONAL_STR:
+    if name in _OPTIONAL_BOOL:
+        ok = value is None or isinstance(value, bool)
+    elif name in _OPTIONAL_STR:
         ok = value is None or isinstance(value, str)
     elif isinstance(default, bool):
         ok = isinstance(value, bool)
@@ -543,6 +549,7 @@ def train_ast_from_options(
         eval_split=o["eval_split"],
         audio_column=o["audio_column"],
         event_column=o["event_column"],
+        multi_label=o["multi_label"],
         category_label_column=o["category_label_column"],
         learning_rate=o["learning_rate"],
         num_train_epochs=o["num_train_epochs"],

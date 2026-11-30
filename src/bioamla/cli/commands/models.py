@@ -197,6 +197,14 @@ def ast_predict(
     "e.g. detected_events: train on windows centred on them instead of the file's start",
 )
 @click.option(
+    "--multi-label/--single-label",
+    "multi_label",
+    default=None,
+    help="Train a multi-label model (the label column holds a list per row, empty for no "
+    "event; evaluation reports cmAP and AUROC). Default: multi-label when the column holds "
+    "lists",
+)
+@click.option(
     "--report-to",
     default="tensorboard",
     help="Where to report metrics: tensorboard (default, bundled), mlflow, none, ... "
@@ -358,6 +366,7 @@ def ast_train(
     category_label_column: str,
     audio_column: str | None,
     event_column: str | None,
+    multi_label: bool | None,
     report_to: str,
     learning_rate: float,
     push_to_hub: bool,

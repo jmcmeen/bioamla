@@ -362,8 +362,99 @@ def _check_two_classes(present: set[str], label_column: str) -> None:
         )
 
 
-def _split_off_eval(dataset, num_labels: int, test_size: float = 0.2):
-    """Split ``dataset`` into ``train`` and ``test``, stratified by its ``labels`` column.
+def _is_list_feature(feature: Any) -> bool:
+    """Whether a ``datasets`` feature holds a list per row."""
+    from datasets import LargeList, List, Sequence
+
+    return isinstance(feature, List | LargeList | Sequence)
+
+
+def _multi_label_ids(dataset, label_column: str) -> tuple[list[str], dict[Any, int]]:
+    """The class names of a multi-label ``dataset`` and the id of each value that occurs
+    in its label column's lists.
+
+    A list of ``ClassLabel`` ids gives the feature's names in its order; a list of
+    strings gives their distinct values, sorted. A missing list counts as empty (no
+    event).
+
+    Raises:
+        TrainingError: If an id is outside the ``ClassLabel``'s classes, or the training
+            rows hold fewer than two classes.
+    """
+    from datasets import ClassLabel, Dataset
+
+    splits = [dataset] if isinstance(dataset, Dataset) else list(dataset.values())
+    train = dataset if isinstance(dataset, Dataset) else dataset.get("train", splits[0])
+    inner = splits[0].features[label_column].feature
+    rows = [row or [] for split in splits for row in split[label_column]]
+    if isinstance(inner, ClassLabel):
+        bad = sum(1 for row in rows for v in row if not 0 <= v < len(inner.names))
+        if bad:
+            raise TrainingError(
+                f"{bad} label(s) in {label_column!r} are outside its {len(inner.names)} classes"
+            )
+        names, to_id = list(inner.names), {i: i for i in range(len(inner.names))}
+        present = {inner.names[v] for row in train[label_column] for v in row or []}
+    else:
+        distinct = sorted({v for row in rows for v in row}, key=str)
+        names, to_id = [str(v) for v in distinct], {v: i for i, v in enumerate(distinct)}
+        present = {str(v) for row in train[label_column] for v in row or []}
+    _check_two_classes(present, label_column)
+    empty = sum(1 for row in rows if not row)
+    logger.info(
+        f"Multi-label: {len(names)} classes; {empty} of {len(rows)} rows have no label (no event)"
+    )
+    return names, to_id
+
+
+def _multi_hot(row: Any, label_to_id: dict[Any, int], num_labels: int) -> list[float]:
+    """A row's labels as a multi-hot target: 1.0 for each class it holds."""
+    target = [0.0] * num_labels
+    for value in row or []:
+        target[label_to_id[value]] = 1.0
+    return target
+
+
+def multi_label_metrics(logits: Any, references: Any, threshold: float = 0.5) -> dict[str, float]:
+    """Evaluation measures for a multi-label model.
+
+    ``cmap`` is the macro average precision over the classes that occur in
+    ``references`` (BirdSet's cmAP), ``auroc`` the macro ROC AUC over the classes that
+    occur and are also absent somewhere, ``f1_micro``/``f1_macro`` are taken at
+    ``threshold`` on the sigmoid scores, and ``accuracy`` is the share of rows whose
+    whole label set is predicted exactly (so ``metric_for_best_model="accuracy"`` still
+    works).
+    """
+    import numpy as np
+    from sklearn.metrics import average_precision_score, f1_score, roc_auc_score
+
+    scores = 1 / (1 + np.exp(-np.asarray(logits, dtype=np.float64)))
+    truth = np.asarray(references) >= 0.5
+    predicted = scores >= threshold
+    occurs = truth.any(axis=0)
+    both = occurs & ~truth.all(axis=0)
+    cmap = (
+        float(average_precision_score(truth[:, occurs], scores[:, occurs], average="macro"))
+        if occurs.any()
+        else 0.0
+    )
+    auroc = (
+        float(roc_auc_score(truth[:, both], scores[:, both], average="macro"))
+        if both.any()
+        else 0.0
+    )
+    return {
+        "accuracy": float((predicted == truth).all(axis=1).mean()),
+        "cmap": cmap,
+        "auroc": auroc,
+        "f1_micro": float(f1_score(truth, predicted, average="micro", zero_division=0)),
+        "f1_macro": float(f1_score(truth, predicted, average="macro", zero_division=0)),
+    }
+
+
+def _split_off_eval(dataset, num_labels: int, test_size: float = 0.2, *, stratify: bool = True):
+    """Split ``dataset`` into ``train`` and ``test``, stratified by its ``labels`` column
+    (or, without ``stratify``, as for multi-hot labels, shuffled).
 
     ``datasets`` stratifies only on a ``ClassLabel`` column, and ``labels`` holds plain
     integer ids. The split is drawn on the labels alone and the rows are then selected
@@ -373,6 +464,8 @@ def _split_off_eval(dataset, num_labels: int, test_size: float = 0.2):
     """
     from datasets import ClassLabel, Dataset, DatasetDict
 
+    if not stratify:
+        return dataset.train_test_split(test_size=test_size, shuffle=True, seed=0)
     try:
         labels = Dataset.from_dict(
             {"row": list(range(len(dataset))), "labels": list(dataset["labels"])}
@@ -1077,6 +1170,7 @@ def train_ast(
     category_label_column: str = "category",
     audio_column: str | None = None,
     event_column: str | None = None,
+    multi_label: bool | None = None,
     learning_rate: float = 5.0e-5,
     num_train_epochs: int = 1,
     per_device_train_batch_size: int = 8,
@@ -1135,6 +1229,10 @@ def train_ast(
             then hears a window centred on an event instead of the start of the file: a
             random event each time a training row is read, the first event for
             evaluation. Rows with no events use the start.
+        multi_label: Train a multi-label model: the label column holds a list of labels
+            per row (empty for no event), the model scores each class on its own
+            (sigmoid, binary cross-entropy), and evaluation reports cmAP and AUROC.
+            ``None`` (the default) turns it on when the label column holds lists.
         augmentation: On-the-fly training augmentation; ``None`` disables it.
         augment_multiplier: Repeat the training split N times (with augmentation)
             to enlarge it; ``1`` means no duplication.
@@ -1256,7 +1354,24 @@ def train_ast(
         dataset["test"] = dataset.pop("validation")
         fixed_eval = "validation"
 
-    class_names, label_to_id = _label_ids(dataset, category_label_column)
+    first_split = dataset if isinstance(dataset, Dataset) else next(iter(dataset.values()))
+    listed = _is_list_feature(first_split.features.get(category_label_column))
+    if multi_label is None:
+        multi_label = listed
+        if listed:
+            logger.info(
+                f"The label column {category_label_column!r} holds a list per row: training "
+                "a multi-label model"
+            )
+    elif multi_label and not listed:
+        raise TrainingError(
+            f"multi_label (--multi-label) needs a label column holding a list of labels per "
+            f"row; {category_label_column!r} holds one label per row"
+        )
+    if multi_label:
+        class_names, label_to_id = _multi_label_ids(dataset, category_label_column)
+    else:
+        class_names, label_to_id = _label_ids(dataset, category_label_column)
     num_labels = len(class_names)
 
     _check_stop("mapping labels")
@@ -1264,7 +1379,10 @@ def train_ast(
     def with_label_ids(split: Dataset) -> Dataset:
         # A new column next to the table instead of a map(), which would write every
         # row again, audio bytes included, into the datasets cache.
-        ids = [label_to_id[value] for value in split[category_label_column]]
+        if multi_label:
+            ids = [_multi_hot(row, label_to_id, num_labels) for row in split[category_label_column]]
+        else:
+            ids = [label_to_id[value] for value in split[category_label_column]]
         return split.remove_columns(category_label_column).add_column("labels", ids)
 
     if isinstance(dataset, DatasetDict):
@@ -1294,7 +1412,7 @@ def train_ast(
     label2id = {name: idx for idx, name in enumerate(class_names)}
 
     if isinstance(dataset, Dataset):
-        dataset = _split_off_eval(dataset, num_labels)
+        dataset = _split_off_eval(dataset, num_labels, stratify=not multi_label)
         evaluated_on = None
         hint = ""
         if _has_named_splits(train_dataset):
@@ -1307,7 +1425,7 @@ def train_ast(
         )
         _note_unused_splits(train_dataset, {split})
     elif isinstance(dataset, DatasetDict) and "test" not in dataset:
-        dataset = _split_off_eval(dataset["train"], num_labels)
+        dataset = _split_off_eval(dataset["train"], num_labels, stratify=not multi_label)
         evaluated_on = None
         logger.info(
             f"Training on {len(dataset['train'])} rows of the 'train' split, evaluating "
@@ -1478,6 +1596,9 @@ def train_ast(
     config.num_labels = num_labels
     config.label2id = label2id
     config.id2label = {v: k for k, v in label2id.items()}
+    if multi_label:
+        # Sigmoid scores and binary cross-entropy, one decision per class.
+        config.problem_type = "multi_label_classification"
 
     # ``ignore_mismatched_sizes`` lets the classifier head be resized from the base
     # model's label count to ours (the head is reinitialized; the encoder weights are
@@ -1542,6 +1663,8 @@ def train_ast(
     average = "macro" if config.num_labels > 2 else "binary"
 
     def compute_metrics(eval_pred) -> dict[str, float]:
+        if multi_label:
+            return multi_label_metrics(eval_pred.predictions, eval_pred.label_ids)
         references = eval_pred.label_ids
         predictions = np.argmax(eval_pred.predictions, axis=1)
         # zero_division=0: a class with no predictions scores 0 rather than warning,

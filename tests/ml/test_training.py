@@ -237,6 +237,13 @@ class TestTrainConfigOverlay:
             train_ast_from_options("owner/ds", {"event_column": "detected_events"})
         assert train.call_args.kwargs["event_column"] == "detected_events"
 
+    def test_multi_label_reaches_train_ast(self) -> None:
+        from bioamla.ml.train_config import train_ast_from_options
+
+        with patch("bioamla.ml.training.train_ast") as train:
+            train_ast_from_options("owner/ds", {"multi_label": True})
+        assert train.call_args.kwargs["multi_label"] is True
+
     def test_audio_column_reaches_train_ast(self) -> None:
         from bioamla.ml.train_config import train_ast_from_options
 
@@ -453,6 +460,48 @@ class TestEventWindows:
         flat = Dataset.from_dict({"audio": ["a"], "events": [3.0]})
         with pytest.raises(TrainingError, match="not a list of"):
             _check_event_column(flat, "events")
+
+
+class TestMultiLabel:
+    def test_metrics(self) -> None:
+        import numpy as np
+
+        from bioamla.ml.training import multi_label_metrics
+
+        # 3 rows, 3 classes; class 2 never occurs (left out of cmAP and AUROC).
+        truth = np.array([[1, 0, 0], [0, 1, 0], [0, 0, 0]], dtype=float)
+        logits = np.array([[5.0, -5.0, -5.0], [-5.0, 5.0, -5.0], [-5.0, -5.0, -5.0]])
+        m = multi_label_metrics(logits, truth)
+        assert m["accuracy"] == 1.0  # every label set exactly right, the empty one too
+        assert m["cmap"] == 1.0 and m["auroc"] == 1.0
+        assert m["f1_micro"] == 1.0
+        wrong = multi_label_metrics(-logits, truth)
+        assert wrong["accuracy"] == 0.0 and wrong["cmap"] < 1.0
+
+    def test_label_ids_from_class_label_lists(self) -> None:
+        from bioamla.ml.training import _multi_hot, _multi_label_ids
+        from datasets import ClassLabel, Dataset, Features, List, Value
+
+        ds = Dataset.from_dict(
+            {"audio": ["a", "b", "c"], "birds": [[0, 2], [], [1]]},
+            features=Features(
+                {"audio": Value("string"), "birds": List(ClassLabel(names=["jay", "owl", "wren"]))}
+            ),
+        )
+        names, to_id = _multi_label_ids(ds, "birds")
+        assert names == ["jay", "owl", "wren"]
+        assert _multi_hot([0, 2], to_id, 3) == [1.0, 0.0, 1.0]
+        assert _multi_hot([], to_id, 3) == [0.0, 0.0, 0.0]
+
+    def test_label_ids_from_string_lists_and_the_two_class_check(self) -> None:
+        from bioamla.ml.training import _multi_label_ids
+        from datasets import Dataset
+
+        ds = Dataset.from_dict({"audio": ["a", "b"], "tags": [["wren", "jay"], None]})
+        assert _multi_label_ids(ds, "tags")[0] == ["jay", "wren"]
+        one = Dataset.from_dict({"audio": ["a", "b"], "tags": [["wren"], []]})
+        with pytest.raises(TrainingError, match="holds only 'wren'"):
+            _multi_label_ids(one, "tags")
 
 
 class TestLabelIds:
@@ -1479,6 +1528,55 @@ class TestTrainAst:
             from transformers import TrainingArguments
 
             assert TrainingArguments.call_args.kwargs["remove_unused_columns"] is False
+
+    def test_a_list_label_column_trains_a_multi_label_model(self, tmp_path, caplog) -> None:
+        import numpy as np
+
+        import bioamla.ml.training as training
+        from datasets import Dataset, DatasetDict
+
+        whole = _real_dataset_dict(tmp_path)
+
+        def listed(part, rows):
+            return Dataset.from_dict({"audio": part["audio"], "category": rows})
+
+        fixed = DatasetDict(
+            train=listed(whole["train"], [["x"], ["y"], ["x", "y"], []]),
+            test=listed(whole["test"], [["y"], [], ["x"], ["x", "y"]]),
+        )
+        fake_trainer = MagicMock()
+        fake_trainer.state = SimpleNamespace(log_history=[{"eval_accuracy": 0.5}])
+        fake_trainer.accelerator = None
+        trainer_cls = MagicMock(return_value=fake_trainer)
+        with (
+            self._mocks(fake_trainer, tmp_path, trainer_cls=trainer_cls),
+            patch.object(training, "_load_train_dataset", return_value=(fixed, "category")),
+            caplog.at_level("INFO", logger="bioamla.ml.training"),
+        ):
+            training.train_ast(train_dataset="ds", training_dir=str(tmp_path),
+                               dataloader_num_workers=1)  # fmt: skip
+            from transformers import ASTForAudioClassification
+
+            config = ASTForAudioClassification.from_pretrained.call_args.kwargs["config"]
+            kwargs = trainer_cls.call_args.kwargs
+            example = kwargs["train_dataset"][3]
+        assert "training a multi-label model" in caplog.text
+        assert config.problem_type == "multi_label_classification"
+        assert [float(v) for v in example["labels"]] == [0.0, 0.0]  # the empty row
+        metrics = kwargs["compute_metrics"](
+            SimpleNamespace(predictions=np.array([[4.0, -4.0]]), label_ids=np.array([[1.0, 0.0]]))
+        )
+        assert metrics["accuracy"] == 1.0 and "cmap" in metrics
+
+    def test_multi_label_needs_a_list_column(self, tmp_path) -> None:
+        import bioamla.ml.training as training
+
+        with (
+            self._mocks(MagicMock(), tmp_path),
+            pytest.raises(TrainingError, match="needs a label column holding a list"),
+        ):
+            training.train_ast(train_dataset="owner/ds", training_dir=str(tmp_path),
+                               dataloader_num_workers=1, multi_label=True)  # fmt: skip
 
     def test_a_file_shorter_than_one_frame_is_filtered_out(self, tmp_path, caplog) -> None:
         import numpy as np
