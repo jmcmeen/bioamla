@@ -6,11 +6,9 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.5.21] - 2026-11-30
-
 ### Added
 
-- Prediction with a multi-label model (#425): `models ast predict`, `batch models predict` and
+- Prediction with a multi-label model: `models ast predict`, `batch models predict` and
   `ASTInference` score each class on its own (sigmoid) and report every label at or above
   `--threshold` (`threshold=`, default 0.5), best first. The prediction is those labels joined
   with `;`, empty when none reaches it, so CSV columns are unchanged; JSON adds `labels` with
@@ -20,6 +18,11 @@ All notable changes to this project are documented here. The format is based on
   `wav_ast_inference()`, which take the single best class, refuse a multi-label model, and
   multi-label training refuses a class name containing `;`. Single-label models predict as
   before (#427).
+
+## [0.5.21] - 2026-11-30
+
+### Added
+
 - `catalogs hf pull-dataset` pulls a multi-label dataset instead of refusing its list-valued
   label column: the clips go into one folder (a clip can have several labels or none) and
   `metadata.csv` gets a `labels` column with each clip's labels joined with `;`, empty for a
