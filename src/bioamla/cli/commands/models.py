@@ -191,6 +191,12 @@ def ast_predict(
     "(default: the column with an Audio feature)",
 )
 @click.option(
+    "--event-column",
+    default=None,
+    help="Column of [start, end] pairs (seconds) marking the sounds in each recording, "
+    "e.g. detected_events: train on windows centred on them instead of the file's start",
+)
+@click.option(
     "--report-to",
     default="tensorboard",
     help="Where to report metrics: tensorboard (default, bundled), mlflow, none, ... "
@@ -351,6 +357,7 @@ def ast_train(
     eval_split: str | None,
     category_label_column: str,
     audio_column: str | None,
+    event_column: str | None,
     report_to: str,
     learning_rate: float,
     push_to_hub: bool,

@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- `models ast train --event-column` (and `train_ast(event_column=...)`): train on windows centred
+  on the sounds in each recording instead of its first ten seconds. The column holds
+  `[start, end]` pairs in seconds, as BirdSet's `detected_events` does. Each time a training row
+  is read, its window is centred on one of its events at random. Evaluation, the normalization
+  statistics and the unreadable-file check use the first event, and rows with no events use the
+  start. Rows aren't duplicated, so the dataset isn't copied once per event (#408).
+
 ## [0.5.18] - 2026-11-30
 
 ### Added
