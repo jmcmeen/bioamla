@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- A dataset card bioamla generated and someone then edited by hand is no longer regenerated
+  over the edits by `catalogs hf push-dataset`. Each generated card now ends with an HTML
+  comment (hidden on the Hub) holding a hash of its text; a card whose text no longer matches is
+  treated like a hand-written README: the push stops and points at `--no-card`, and a redacted
+  push doesn't vouch for it. Cards written before this change carry no hash and are still
+  regenerated. `bioamla.datasets.card_was_edited()` tells the two apart (#397).
+
 ## [0.5.16] - 2026-11-30
 
 ### Fixed
