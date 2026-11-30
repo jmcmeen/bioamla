@@ -6,8 +6,6 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
-## [0.5.22] - 2026-11-30
-
 ### Added
 
 - `models ast evaluate` (`evaluate_directory()`, `evaluate_model()`) scores a multi-label
@@ -16,8 +14,13 @@ All notable changes to this project are documented here. The format is based on
   column) or `--label-column`. It reports cmAP (macro average precision over the classes that
   occur), AUROC, macro and micro F1 at `--threshold` (default 0.5), exact-match accuracy, and
   each class's average precision; ground-truth labels the model has no class for are listed
-  and left out. `bioamla.ml.ast_logits_batch()` returns a model's raw scores for a batch
+  and left out, and ground truth with none of its classes is refused. `bioamla.ml.ast_logits_batch()` returns a model's raw scores for a batch
   (#428).
+
+## [0.5.22] - 2026-11-30
+
+### Added
+
 - Prediction with a multi-label model: `models ast predict`, `batch models predict` and
   `ASTInference` score each class on its own (sigmoid) and report every label at or above
   `--threshold` (`threshold=`, default 0.5), best first. The prediction is those labels joined

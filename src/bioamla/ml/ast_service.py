@@ -331,11 +331,8 @@ def evaluate_directory(
 
     if batch_size < 1:
         raise InvalidInputError(f"batch_size must be at least 1, got {batch_size}")
-    if not 0 < threshold < 1:
-        raise InvalidInputError(f"threshold must be between 0 and 1, got {threshold}")
-
     audio_path = Path(audio_dir)
-    ground_truth, label_column = _load_ground_truth(ground_truth_csv, file_column, label_column)
+    ground_truth, list_column = _load_ground_truth(ground_truth_csv, file_column, label_column)
 
     audio_extensions = [".wav", ".mp3", ".flac", ".ogg", ".m4a"]
     audio_files = []
@@ -348,12 +345,14 @@ def evaluate_directory(
 
     model = load_pretrained_ast_model(model_path, use_fp16=use_fp16)
     multi_label = getattr(model.config, "problem_type", None) == "multi_label_classification"
-    if not multi_label and label_column == "labels":
+    if not multi_label and list_column:
         raise InvalidInputError(
-            f"The ground truth's labels column holds a list of labels per file, but "
-            f"{model_path} is a single-label model; name its one-label column with "
-            "label_column"
+            f"The ground truth has no label column, only labels (a list of labels per "
+            f"file), but {model_path} is a single-label model; name a column with one "
+            "label per file with label_column"
         )
+    if multi_label and not 0 < threshold < 1:
+        raise InvalidInputError(f"threshold must be between 0 and 1, got {threshold}")
     feature_extractor = get_cached_feature_extractor(model_path)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
@@ -433,10 +432,11 @@ def evaluate_directory(
 
 def _load_ground_truth(
     csv_path: str, file_column: str, label_column: str
-) -> tuple[dict[str, str], str]:
+) -> tuple[dict[str, str], bool]:
     """Load ground-truth labels from a CSV, keyed by base file name, as text (so a
-    label like ``1`` or ``NA`` stays itself). Returns them with the label column used:
-    a multi-label CSV's ``labels`` when the default ``label`` column isn't there."""
+    label like ``1`` or ``NA`` stays itself). Returns them with whether they came from
+    a multi-label CSV's ``labels`` column in place of a missing default ``label``
+    column (a ``labels`` column named explicitly is read like any other)."""
     import pandas as pd
 
     df = pd.read_csv(csv_path, dtype=str, keep_default_na=False)
@@ -445,7 +445,8 @@ def _load_ground_truth(
         raise InvalidInputError(
             f"Column '{file_column}' not found in CSV. Available: {list(df.columns)}"
         )
-    if label_column == "label" and "label" not in df.columns and "labels" in df.columns:
+    fallback = label_column == "label" and "label" not in df.columns and "labels" in df.columns
+    if fallback:
         label_column = "labels"
     if label_column not in df.columns:
         raise InvalidInputError(
@@ -456,7 +457,7 @@ def _load_ground_truth(
     for _, row in df.iterrows():
         file_name = Path(row[file_column]).name
         ground_truth[file_name] = str(row[label_column])
-    return ground_truth, label_column
+    return ground_truth, fallback
 
 
 def _multi_label_result(
@@ -486,6 +487,13 @@ def _multi_label_result(
                 truth[row, index[label]] = 1.0
             else:
                 unknown.add(label)
+    if unknown and not truth.any():
+        raise InvalidInputError(
+            f"None of the ground truth's labels is a class of the model (e.g. "
+            f"{sorted(unknown)[0]!r}; its classes are {', '.join(names[:5])}"
+            + (", ..." if len(names) > 5 else "")
+            + "). Labels are joined with ';' and must match the model's class names"
+        )
     if unknown:
         logger.warning(
             f"{len(unknown)} ground-truth label(s) aren't classes of the model and are left "

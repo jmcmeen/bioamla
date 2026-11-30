@@ -139,13 +139,51 @@ def test_the_threshold_changes_what_counts_as_predicted(multi_label_ast, soundsc
         evaluate_directory(str(folder), str(multi_label_ast), str(truth), threshold=1.0)
 
 
-def test_list_ground_truth_needs_a_multi_label_model(tiny_ast, soundscape) -> None:
+def test_list_ground_truth_needs_a_multi_label_model(tiny_ast, soundscape, tmp_path) -> None:
     from bioamla.exceptions import InvalidInputError
     from bioamla.ml.ast_service import evaluate_directory
 
     folder, truth = soundscape
     with pytest.raises(InvalidInputError, match="single-label model"):
         evaluate_directory(str(folder), str(tiny_ast), str(truth))
+    # A labels column named explicitly holds one label per file, as in training.
+    single = tmp_path / "single.csv"
+    single.write_text("file_name,labels\nx.wav,a\ny.wav,b\nz.wav,a\n")
+    result = evaluate_directory(str(folder), str(tiny_ast), str(single), label_column="labels")
+    assert result.total_samples == 3 and not result.multi_label
+    # The multi-label threshold doesn't apply to a single-label model.
+    evaluate_directory(str(folder), str(tiny_ast), str(single), label_column="labels",
+                       threshold=1.0)  # fmt: skip
+
+
+def test_ground_truth_with_none_of_the_models_classes_is_refused(
+    multi_label_ast, soundscape, tmp_path
+) -> None:
+    from bioamla.exceptions import InvalidInputError
+    from bioamla.ml.ast_service import evaluate_directory
+
+    folder, _ = soundscape
+    commas = tmp_path / "commas.csv"
+    commas.write_text('file_name,labels\nx.wav,"a,b"\ny.wav,\nz.wav,A\n')
+    with pytest.raises(InvalidInputError, match="None of the ground truth's labels"):
+        evaluate_directory(str(folder), str(multi_label_ast), str(commas))
+
+
+def test_scores_that_vary_by_file_are_ranked_per_class() -> None:
+    from bioamla.ml.ast_service import _multi_label_result
+
+    # Class a: the two files holding it score highest (AP 1); class b: the file holding
+    # it scores lowest of three (AP 1/3).
+    logits = [[3.0, 2.0], [2.0, -1.0], [-3.0, 0.5]]
+    result = _multi_label_result(["a", "a;b", ""], logits, {0: "a", 1: "b"}, 0.5, [])
+    assert result.per_class["a"]["average_precision"] == pytest.approx(1.0)
+    assert result.per_class["b"]["average_precision"] == pytest.approx(1 / 3)
+    assert result.cmap == pytest.approx((1 + 1 / 3) / 2)
+    # At 0.5 (logit 0): a on rows 0-1 (both right), b on rows 0 and 2 (both wrong),
+    # so no row's whole label set is right.
+    assert result.per_class["a"]["precision"] == pytest.approx(1.0)
+    assert result.per_class["b"]["precision"] == pytest.approx(0.0)
+    assert result.accuracy == pytest.approx(0.0)
 
 
 def test_the_reports_show_multi_label_measures(multi_label_ast, soundscape) -> None:
