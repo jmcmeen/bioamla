@@ -1007,7 +1007,9 @@ def predictions_to_annotations(
         rows: Iterable of prediction rows (mappings); pass a DataFrame via
             ``df.to_dict("records")``.
         min_confidence: Drop predictions whose confidence is below this. Rows
-            without a confidence value are always kept.
+            without a confidence value are always kept. A multi-label row's further
+            labels use their own score, or, without one, the row's confidence (labels
+            come best first, so it bounds theirs).
         exclude_labels: Labels to drop (e.g. a background/negative class).
 
     Returns:
