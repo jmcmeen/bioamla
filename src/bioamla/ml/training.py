@@ -1798,6 +1798,11 @@ def train_ast(
             best_step = _checkpoint_step(getattr(trainer.state, "best_model_checkpoint", None))
             if load_best_model_at_end and best_step is not None:
                 at_best = [e for e in history if e.get("step") == best_step and "eval_loss" in e]
+                if not at_best:
+                    logger.warning(
+                        f"No evaluation logged at the best checkpoint's step {best_step}; "
+                        "reporting the last evaluation instead"
+                    )
                 history = at_best or history
             for entry in reversed(history):
                 if final_accuracy is None and "eval_accuracy" in entry:
