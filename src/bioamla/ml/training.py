@@ -386,7 +386,9 @@ def _multi_label_ids(dataset, label_column: str) -> tuple[list[str], dict[Any, i
     splits = [dataset] if isinstance(dataset, Dataset) else list(dataset.values())
     train = dataset if isinstance(dataset, Dataset) else dataset.get("train", splits[0])
     inner = splits[0].features[label_column].feature
-    rows = [row or [] for split in splits for row in split[label_column]]
+    rows = [
+        [v for v in row or [] if v is not None] for split in splits for row in split[label_column]
+    ]
     if isinstance(inner, ClassLabel):
         bad = sum(1 for row in rows for v in row if not 0 <= v < len(inner.names))
         if bad:
@@ -396,10 +398,17 @@ def _multi_label_ids(dataset, label_column: str) -> tuple[list[str], dict[Any, i
         names, to_id = list(inner.names), {i: i for i in range(len(inner.names))}
         present = {inner.names[v] for row in train[label_column] for v in row or []}
     else:
-        distinct = sorted({v for row in rows for v in row}, key=str)
+        # Numbers sort as numbers (1, 2, 10), text as text.
+        distinct = sorted({v for row in rows for v in row}, key=lambda v: (isinstance(v, str), v))
         names, to_id = [str(v) for v in distinct], {v: i for i, v in enumerate(distinct)}
         present = {str(v) for row in train[label_column] for v in row or []}
     _check_two_classes(present, label_column)
+    unseen = sorted({names[to_id[v]] for row in rows for v in row} - present)
+    if unseen:
+        logger.warning(
+            f"{len(unseen)} class(es) never occur in the training rows, so the model can't "
+            f"learn them: {', '.join(unseen[:5])}" + (" ..." if len(unseen) > 5 else "")
+        )
     empty = sum(1 for row in rows if not row)
     logger.info(
         f"Multi-label: {len(names)} classes; {empty} of {len(rows)} rows have no label (no event)"
@@ -411,7 +420,8 @@ def _multi_hot(row: Any, label_to_id: dict[Any, int], num_labels: int) -> list[f
     """A row's labels as a multi-hot target: 1.0 for each class it holds."""
     target = [0.0] * num_labels
     for value in row or []:
-        target[label_to_id[value]] = 1.0
+        if value is not None:
+            target[label_to_id[value]] = 1.0
     return target
 
 
@@ -421,16 +431,20 @@ def multi_label_metrics(logits: Any, references: Any, threshold: float = 0.5) ->
     ``cmap`` is the macro average precision over the classes that occur in
     ``references`` (BirdSet's cmAP), ``auroc`` the macro ROC AUC over the classes that
     occur and are also absent somewhere, ``f1_micro``/``f1_macro`` are taken at
-    ``threshold`` on the sigmoid scores, and ``accuracy`` is the share of rows whose
-    whole label set is predicted exactly (so ``metric_for_best_model="accuracy"`` still
-    works).
+    ``threshold`` on the sigmoid scores (macro over the classes that occur or are
+    predicted), and ``accuracy`` is the share of rows whose whole label set is predicted
+    exactly.
     """
+    import math
+
     import numpy as np
     from sklearn.metrics import average_precision_score, f1_score, roc_auc_score
 
-    scores = 1 / (1 + np.exp(-np.asarray(logits, dtype=np.float64)))
+    # Ranked on the logits themselves: the sigmoid is monotonic, but rounds confident
+    # logits to exactly 1.0, which would tie them. The threshold applies on its scale.
+    scores = np.asarray(logits, dtype=np.float64)
     truth = np.asarray(references) >= 0.5
-    predicted = scores >= threshold
+    predicted = scores >= math.log(threshold / (1 - threshold))
     occurs = truth.any(axis=0)
     both = occurs & ~truth.all(axis=0)
     cmap = (
@@ -443,12 +457,20 @@ def multi_label_metrics(logits: Any, references: Any, threshold: float = 0.5) ->
         if both.any()
         else 0.0
     )
+    # Macro F1 over the classes that occur, like cmAP: one absent from the references and
+    # the predictions alike would otherwise count as a zero.
+    scored = occurs | predicted.any(axis=0)
+    f1_macro = (
+        float(f1_score(truth[:, scored], predicted[:, scored], average="macro", zero_division=0))
+        if scored.any()
+        else 0.0
+    )
     return {
         "accuracy": float((predicted == truth).all(axis=1).mean()),
         "cmap": cmap,
         "auroc": auroc,
         "f1_micro": float(f1_score(truth, predicted, average="micro", zero_division=0)),
-        "f1_macro": float(f1_score(truth, predicted, average="macro", zero_division=0)),
+        "f1_macro": f1_macro,
     }
 
 
@@ -1231,8 +1253,10 @@ def train_ast(
             evaluation. Rows with no events use the start.
         multi_label: Train a multi-label model: the label column holds a list of labels
             per row (empty for no event), the model scores each class on its own
-            (sigmoid, binary cross-entropy), and evaluation reports cmAP and AUROC.
-            ``None`` (the default) turns it on when the label column holds lists.
+            (sigmoid, binary cross-entropy), and evaluation reports cmAP and AUROC; the
+            best checkpoint is chosen by cmAP when ``metric_for_best_model`` is left at
+            ``"accuracy"``. ``None`` (the default) turns it on when the label column holds
+            lists.
         augmentation: On-the-fly training augmentation; ``None`` disables it.
         augment_multiplier: Repeat the training split N times (with augmentation)
             to enlarge it; ``1`` means no duplication.
@@ -1363,6 +1387,11 @@ def train_ast(
                 f"The label column {category_label_column!r} holds a list per row: training "
                 "a multi-label model"
             )
+    elif multi_label and category_label_column not in first_split.column_names:
+        raise TrainingError(
+            f"The dataset has no label column {category_label_column!r}. "
+            f"Its columns: {first_split.column_names}"
+        )
     elif multi_label and not listed:
         raise TrainingError(
             f"multi_label (--multi-label) needs a label column holding a list of labels per "
@@ -1622,6 +1651,11 @@ def train_ast(
     else:
         logger.info("Full finetune mode: training all model layers")
 
+    if multi_label and metric_for_best_model == "accuracy":
+        # Exact-match accuracy is a weak signal when most clips have no label (predicting
+        # nothing already scores the share of empty clips): pick checkpoints by cmAP.
+        logger.info("Multi-label: choosing the best checkpoint by cmap instead of accuracy")
+        metric_for_best_model = "cmap"
     training_args = TrainingArguments(
         # The Trainer drops the dataset columns the model doesn't take before batches reach
         # the transform; the event column has to get there to place each window. The

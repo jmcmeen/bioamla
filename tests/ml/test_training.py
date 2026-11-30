@@ -477,6 +477,11 @@ class TestMultiLabel:
         assert m["f1_micro"] == 1.0
         wrong = multi_label_metrics(-logits, truth)
         assert wrong["accuracy"] == 0.0 and wrong["cmap"] < 1.0
+        # Confident logits don't tie (the sigmoid would round both to 1.0).
+        sat = multi_label_metrics(np.array([[40.0], [38.0]]), np.array([[1.0], [0.0]]))
+        assert sat["cmap"] == 1.0
+        # A class absent from both truth and predictions doesn't drag macro F1 down.
+        assert m["f1_macro"] == 1.0
 
     def test_label_ids_from_class_label_lists(self) -> None:
         from bioamla.ml.training import _multi_hot, _multi_label_ids
@@ -502,6 +507,8 @@ class TestMultiLabel:
         one = Dataset.from_dict({"audio": ["a", "b"], "tags": [["wren"], []]})
         with pytest.raises(TrainingError, match="holds only 'wren'"):
             _multi_label_ids(one, "tags")
+        ints = Dataset.from_dict({"audio": ["a", "b"], "tags": [[10, 2], [1]]})
+        assert _multi_label_ids(ints, "tags")[0] == ["1", "2", "10"]  # numbers sort as numbers
 
 
 class TestLabelIds:
@@ -1560,6 +1567,9 @@ class TestTrainAst:
             config = ASTForAudioClassification.from_pretrained.call_args.kwargs["config"]
             kwargs = trainer_cls.call_args.kwargs
             example = kwargs["train_dataset"][3]
+            from transformers import TrainingArguments
+
+            best_metric = TrainingArguments.call_args.kwargs["metric_for_best_model"]
         assert "training a multi-label model" in caplog.text
         assert config.problem_type == "multi_label_classification"
         assert [float(v) for v in example["labels"]] == [0.0, 0.0]  # the empty row
@@ -1567,6 +1577,7 @@ class TestTrainAst:
             SimpleNamespace(predictions=np.array([[4.0, -4.0]]), label_ids=np.array([[1.0, 0.0]]))
         )
         assert metrics["accuracy"] == 1.0 and "cmap" in metrics
+        assert best_metric == "cmap"
 
     def test_multi_label_needs_a_list_column(self, tmp_path) -> None:
         import bioamla.ml.training as training
