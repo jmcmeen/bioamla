@@ -17,6 +17,7 @@ ffmpeg, 8 only a folder of recorder WAVs.
 | [`06_inat_clip_inference.sh`](06_inat_clip_inference.sh) | iNaturalist clip download → AST inference with `bioamla/ast-esc50` | network |
 | [`07_spectrogram_video.sh`](07_spectrogram_video.sh) / [`.py`](07_spectrogram_video.py) | render a recording as spectrogram and waveform videos in every style and frame shape (CLI, and the same from Python) | `ffmpeg` on PATH |
 | [`08_raw_deployment_metadata.sh`](08_raw_deployment_metadata.sh) | validate raw recorder WAVs → extract GUANO/AudioMoth/WAMD metadata → dataset manifest with recording span, recorders and sites | local WAVs only |
+| [`09_birdset_train_ast.sh`](09_birdset_train_ast.sh) | BirdSet subset (HSN, Parquet) → single-label training on call windows → multi-label training scored by cmAP on soundscapes → predict and evaluate soundscape clips | network (about 6 GB), GPU |
 
 ## The server
 
