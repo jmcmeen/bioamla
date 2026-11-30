@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- `catalogs hf pull-dataset` (and `pull_dataset()`) no longer files clips with no label under a
+  folder named `None`. Rows whose label is null, NaN, empty, or `ClassLabel`'s `-1` are left out,
+  counted per split in the result's new `skipped_unlabeled`, and reported as a warning; a pull
+  where no row has a label is refused. A label column that holds a list per row (a multi-label
+  dataset, such as BirdSet's `test_5s` split in `ebird_code_multilabel`) is refused with a
+  message saying multi-label datasets aren't supported yet (#386).
+
 ## [0.5.6] - 2026-11-30
 
 ### Fixed

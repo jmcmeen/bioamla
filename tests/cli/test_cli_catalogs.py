@@ -190,11 +190,19 @@ def test_hf_pull_dataset(runner: CliRunner, tmp_path) -> None:
         labels=["a", "b"],
         dest=str(tmp_path),
         metadata_file=str(tmp_path / "metadata.csv"),
+        skipped_unlabeled={},
     )
     with patch("bioamla.catalogs.huggingface.pull_dataset", return_value=pulled):
         result = runner.invoke(cli, ["catalogs", "hf", "pull-dataset", "me/ds", str(tmp_path)])
     assert result.exit_code == 0
     assert "Wrote 10 clips" in result.output
+    assert "no label" not in result.output
+
+    pulled.skipped_unlabeled = {"test_5s": 7}
+    with patch("bioamla.catalogs.huggingface.pull_dataset", return_value=pulled):
+        result = runner.invoke(cli, ["catalogs", "hf", "pull-dataset", "me/ds", str(tmp_path)])
+    assert result.exit_code == 0
+    assert "Skipped rows with no label: 7 in test_5s" in result.output
 
 
 def test_hf_pull_dataset_error(runner: CliRunner, tmp_path) -> None:
