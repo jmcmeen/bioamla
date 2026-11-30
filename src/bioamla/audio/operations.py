@@ -505,6 +505,7 @@ class AudioVisualizeRequest:
         cmap: Colormap name.
         dpi: Image DPI.
         legend: Show axes, title and colorbar.
+        backend: Spectrogram compute backend: ``auto``, ``librosa`` or ``torch``.
         boxes: Regions to outline (seconds, Hz).
         annotations: An annotation file (any format bioamla reads) whose
             annotations are outlined too, labelled.
@@ -520,6 +521,7 @@ class AudioVisualizeRequest:
     cmap: str = PICTURE_CMAP
     dpi: int = PICTURE_DPI
     legend: bool = True
+    backend: Literal["auto", "librosa", "torch"] = "auto"
     boxes: list[VisualizeBox] = field(default_factory=list)
     annotations: PathStr | None = None
 
@@ -543,6 +545,7 @@ def audio_visualize(request: AudioVisualizeRequest, context: OperationContext) -
         cmap=request.cmap,
         dpi=request.dpi,
         show_colorbar=request.legend,
+        backend=request.backend,
         boxes=boxes,
     )
     return ProcessedFile(file=request.file, output=str(saved), description=request.viz_type)

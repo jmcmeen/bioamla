@@ -24,6 +24,7 @@ from bioamla.common.constants import (
 )
 from bioamla.exceptions import NotFoundError
 from bioamla.protocols import OnProgress
+from bioamla.viz._backend import BackendChoice
 from bioamla.viz.core import (
     VisualizationType,
     WindowType,
@@ -50,6 +51,7 @@ def batch_generate_spectrograms(
     dpi: int = PICTURE_DPI,
     format: str = "png",
     show_colorbar: bool = True,
+    backend: BackendChoice = "auto",
     recursive: bool = True,
     verbose: bool = True,
     on_progress: OnProgress | None = None,
@@ -77,6 +79,8 @@ def batch_generate_spectrograms(
         format: Output format ('png' or 'jpg').
         show_colorbar: Show axes, title and colorbar (as
             :func:`~bioamla.viz.generate_spectrogram`); ``False`` gives the bare image.
+        backend: Spectrogram compute backend, as in
+            :func:`~bioamla.viz.generate_spectrogram`: ``"librosa"`` never imports torch.
         recursive: Whether to search subdirectories.
         verbose: Whether to log progress at INFO level.
         on_progress: Optional ``(completed, total)`` progress callback.
@@ -90,8 +94,10 @@ def batch_generate_spectrograms(
     Raises:
         NotFoundError: If the input directory does not exist.
     """
+    from bioamla.viz._backend import check_backend
     from bioamla.viz.core import check_picture_settings
 
+    check_backend(backend)
     check_picture_settings(n_fft=n_fft, hop_length=hop_length, n_mels=n_mels, n_mfcc=n_mfcc,
                            cmap=cmap, dpi=dpi)  # fmt: skip
     in_dir = Path(input_dir)
@@ -144,6 +150,7 @@ def batch_generate_spectrograms(
             dpi=dpi,
             format=format,
             show_colorbar=show_colorbar,
+            backend=backend,
         )
         if verbose:
             logger.info(f"  Generated: {output_path}")

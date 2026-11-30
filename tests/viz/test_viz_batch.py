@@ -68,3 +68,35 @@ class TestBatchGenerateSpectrograms:
             stats = batch_generate_spectrograms(test_audio_dir, str(tmp_path / "out"), verbose=True)
         assert stats["files_failed"] == 3
         assert stats["files_processed"] == 0
+
+
+class TestBatchBackend:
+    def test_backend_reaches_each_picture(self, test_audio_dir: str, tmp_path) -> None:
+        with patch("bioamla.viz.batch.generate_spectrogram") as gen:
+            batch_generate_spectrograms(
+                test_audio_dir, str(tmp_path), backend="librosa", verbose=False
+            )
+        assert gen.call_args_list and all(
+            c.kwargs["backend"] == "librosa" for c in gen.call_args_list
+        )
+
+    def test_an_unknown_backend_is_refused_before_any_file(self, tmp_path) -> None:
+        from bioamla.exceptions import InvalidInputError
+
+        with pytest.raises(InvalidInputError, match="auto, librosa, torch"):
+            batch_generate_spectrograms(str(tmp_path / "missing"), str(tmp_path), backend="gpu")
+
+    def test_librosa_never_imports_torch(self, test_audio_dir: str, tmp_path) -> None:
+        import subprocess
+        import sys
+
+        code = (
+            "import sys\n"
+            "from bioamla.viz.batch import batch_generate_spectrograms\n"
+            f"batch_generate_spectrograms({test_audio_dir!r}, {str(tmp_path)!r}, "
+            "backend='librosa', verbose=False)\n"
+            "print('torch' in sys.modules)\n"
+        )
+        out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                             check=True)  # fmt: skip
+        assert out.stdout.strip().splitlines()[-1] == "False"
