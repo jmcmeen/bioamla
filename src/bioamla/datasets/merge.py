@@ -122,8 +122,11 @@ def merge_datasets(
         Path(p) / metadata_filename for p in dataset_paths
     ]:
         if metadata_path.exists():
-            with open(metadata_path, newline="", encoding="utf-8") as f:
-                header = next(csv.reader(f), [])
+            try:
+                with open(metadata_path, newline="", encoding="utf-8") as f:
+                    header = next(csv.reader(f), [])
+            except OSError as e:
+                raise MergeError(f"Dataset merge failed: {e}") from e
             refuse_multi_label(header, "merge", metadata_path)
 
     try:
