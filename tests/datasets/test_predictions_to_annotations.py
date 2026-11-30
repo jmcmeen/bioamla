@@ -95,3 +95,16 @@ class TestMultiLabelPredictions:
         rows = [{"start": 0, "stop": 5, "label": "frog;bird", "confidence": 0.98}]
         anns = predictions_to_annotations(rows)
         assert [a.confidence for a in anns] == [0.98, None]
+
+    def test_a_label_without_its_own_score_is_filtered_by_the_rows(self) -> None:
+        rows = [{"start": 0, "stop": 5, "label": "A;B", "confidence": 0.55}]
+        assert predictions_to_annotations(rows, min_confidence=0.6) == []
+
+    def test_an_excluded_first_label_does_not_lend_its_score(self) -> None:
+        rows = [{"start": 0, "stop": 5, "label": "A;B", "confidence": 0.9, "top": "A:0.9;B:0.2"}]
+        anns = predictions_to_annotations(rows, exclude_labels=["A"])
+        assert [(a.label, a.confidence) for a in anns] == [("B", 0.2)]
+        assert predictions_to_annotations(rows, exclude_labels=["A"], min_confidence=0.5) == []
+        bare = [{"start": 0, "stop": 5, "label": "A;B", "confidence": 0.9}]
+        anns = predictions_to_annotations(bare, exclude_labels=["A"])
+        assert [(a.label, a.confidence) for a in anns] == [("B", None)]

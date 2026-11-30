@@ -1017,7 +1017,6 @@ def predictions_to_annotations(
     annotations: list[Annotation] = []
     for row in rows:
         labels = _prediction_labels(row.get("label", row.get("prediction")))
-        labels = [label for label in labels if label not in excluded]
         if not labels:
             continue
 
@@ -1031,8 +1030,13 @@ def predictions_to_annotations(
         end = row.get("end_time", row.get("stop", row.get("end")))
         source = row.get("filepath") or row.get("file_name") or row.get("source_file")
         for i, label in enumerate(labels):
+            if label in excluded:
+                continue
             score = scores.get(label, confidence if i == 0 else None)
-            if score is not None and score < min_confidence:
+            # Labels come best first, so one without its own score scores at most the
+            # row's confidence.
+            bound = score if score is not None else confidence
+            if bound is not None and bound < min_confidence:
                 continue
             annotation = Annotation(
                 start_time=float(start) if start is not None else 0.0,
