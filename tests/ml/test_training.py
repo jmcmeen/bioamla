@@ -1023,11 +1023,16 @@ class TestTrainAst:
                                dataloader_num_workers=1, augmentation=aug)  # fmt: skip
             window = training.model_input_seconds(SimpleNamespace(max_length=1024,
                                                                   sampling_rate=16000))  # fmt: skip
-            train = trainer_cls.call_args.kwargs["train_dataset"]
-            train[0]  # one training example through the transform
-        assert seen and None not in seen  # every decode is windowed
-        assert max(seen) == pytest.approx(window * (1.5 if stretch else 1.0))
-        assert min(seen) == pytest.approx(window)  # statistics and evaluation: no stretch
+            assert seen and None not in seen  # preprocessing (check, statistics) windowed
+            kwargs = trainer_cls.call_args.kwargs
+            seen.clear()
+            kwargs["train_dataset"][0]  # one training example through its transform
+            train_windows = list(seen)
+            seen.clear()
+            kwargs["eval_dataset"][0]  # one evaluation example through its transform
+            eval_windows = list(seen)
+        assert train_windows == pytest.approx([window * (1.5 if stretch else 1.0)])
+        assert eval_windows == pytest.approx([window])  # evaluation is never stretched
 
     def test_training_never_forks_this_torch_live_process(self, tmp_path, monkeypatch) -> None:
         """datasets forks its workers and torch's thread pool deadlocks in a forked child
