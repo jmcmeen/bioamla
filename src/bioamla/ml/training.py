@@ -410,8 +410,8 @@ def _with_eval_split(dataset, train_dataset: str, split: str, eval_split: str, l
     if isinstance(dataset, DatasetDict):
         raise TrainingError(
             f"{train_dataset} has fixed splits ({', '.join(sorted(dataset))}) and is "
-            "evaluated on its own test or validation split, so eval_split "
-            "(--eval-split) doesn't apply to it"
+            "its split column (or split folders) decides what it evaluates on, so "
+            "eval_split (--eval-split) doesn't apply to it"
         )
     _check_eval_split(train_dataset, split, eval_split)
     evaluation, _ = _load_train_dataset(train_dataset, eval_split, label_column)
@@ -1114,8 +1114,9 @@ def train_ast(
         if len(dataset) != 1:
             raise TrainingError(
                 f"{train_dataset} has the splits {', '.join(sorted(dataset))} and none called "
-                "train, so there is nothing to train on. Pull or name a train split, or drop "
-                "the split column to train on every row with 20% held out"
+                "train, so there is nothing to train on. Rename one of them to train in the "
+                "split column (or split folders), or drop the split column to train on every "
+                "row with 20% held out"
             )
         (trained_split,) = dataset
         logger.warning(
