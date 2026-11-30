@@ -15,6 +15,17 @@ All notable changes to this project are documented here. The format is based on
   downloading only that folder; labels come from its subfolders' names, if it has any. The same
   works for `models ast train --train-dataset repo:folder` (#415).
 
+## [0.5.17] - 2026-11-30
+
+### Fixed
+
+- A dataset card bioamla generated and someone then edited by hand is no longer regenerated
+  over the edits by `catalogs hf push-dataset`. Each generated card now ends with an HTML
+  comment (hidden on the Hub) holding a hash of its text; a card whose text no longer matches is
+  treated like a hand-written README: the push stops and points at `--no-card`, and a redacted
+  push doesn't vouch for it. Cards written before this change carry no hash and are still
+  regenerated. `bioamla.datasets.card_was_edited()` tells the two apart (#397).
+
 ## [0.5.16] - 2026-11-30
 
 ### Fixed
@@ -1553,7 +1564,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.16...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.17...HEAD
+[0.5.17]: https://github.com/jmcmeen/bioamla/compare/v0.5.16...v0.5.17
 [0.5.16]: https://github.com/jmcmeen/bioamla/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/jmcmeen/bioamla/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/jmcmeen/bioamla/compare/v0.5.13...v0.5.14
