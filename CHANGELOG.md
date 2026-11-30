@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- `models ast train` on a folder whose only split is `test` or `validation` (as `catalogs hf
+  pull-dataset --split test` writes) trains on that split with 20% held out, and says so in a
+  warning. It failed with `Expected DatasetDict with 'train' split`. Several splits with none
+  called `train` are refused with a message naming them (#413).
+
 ## [0.5.12] - 2026-11-30
 
 ### Fixed
