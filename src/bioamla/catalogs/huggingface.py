@@ -11,6 +11,7 @@ Upload/download failures raise :class:`~bioamla.exceptions.CatalogError`; a
 missing path or unusable dataset raises :class:`~bioamla.exceptions.InvalidInputError`.
 """
 
+import json
 import logging
 import math
 import re
@@ -26,6 +27,16 @@ logger = logging.getLogger(__name__)
 # Column names to probe for a label when the dataset has no ClassLabel feature,
 # in descending preference.
 _LABEL_COLUMN_CANDIDATES = ("label", "category", "class", "species", "common_name", "target")
+
+# Per-row provenance a pull carries into metadata.csv, under the names bioamla's license
+# tooling reads: each output column, and the dataset column names it is taken from
+# (compared case-insensitively, first match wins).
+_PROVENANCE_COLUMNS = {
+    "license": ("license", "licence", "attr_lic", "license_url"),
+    "attribution": ("attribution", "attr_id", "recordist", "author", "artist", "creator"),
+    "attr_url": ("attr_url", "url", "source_url"),
+    "source": ("source", "collection"),
+}
 
 
 # A Hub Parquet shard: ``train-00000-of-00008.parquet`` belongs to the split ``train``
@@ -524,6 +535,61 @@ def _is_missing_label(value: Any, feature: Any) -> bool:
     return isinstance(value, str) and not value.strip()
 
 
+def _provenance_columns(features: Any, used: set[str]) -> dict[str, str]:
+    """The metadata.csv provenance columns (:data:`_PROVENANCE_COLUMNS`) this dataset can
+    fill, each mapped to the dataset column it comes from. Columns in ``used`` (the
+    audio and label columns) are never taken."""
+    by_lower = {name.lower(): name for name in features if name not in used}
+    found: dict[str, str] = {}
+    for out, candidates in _PROVENANCE_COLUMNS.items():
+        for candidate in candidates:
+            name = by_lower.get(candidate)
+            if name is not None and name not in found.values():
+                found[out] = name
+                break
+    return found
+
+
+_PROVENANCE_MAX_CHARS = 500
+
+
+def _provenance_value(value: Any) -> str:
+    """A provenance cell as one line of plain text.
+
+    The values come from someone else's dataset and end up in metadata.csv, the
+    attribution file and the dataset card, so they're made inert there: a list is
+    joined with ``"; "``, a missing value is empty, whitespace (newlines included) is
+    collapsed to single spaces, the text is capped at 500 characters, and a value that
+    a spreadsheet would run as a formula (see :func:`_runs_as_formula`) gets a leading
+    ``'``. A protocol-relative URL (``//creativecommons.org/...``, as Xeno-canto
+    writes licenses) is made ``https:``.
+    """
+    if isinstance(value, list | tuple):
+        value = "; ".join(_provenance_value(item) for item in value if item is not None)
+    elif isinstance(value, dict):
+        value = json.dumps(value, ensure_ascii=False, default=str)
+    if value is None:
+        return ""
+    text = " ".join(str(value).split())[:_PROVENANCE_MAX_CHARS]
+    if text.lower() in ("none", "nan"):
+        return ""
+    if text.startswith("//"):
+        return "https:" + text
+    return "'" + text if _runs_as_formula(text) else text
+
+
+_PLAIN_NUMBER = re.compile(r"[+-]?\d+(\.\d+)?", re.ASCII)
+
+
+def _runs_as_formula(text: str) -> bool:
+    """Whether a spreadsheet could read ``text`` as a formula: it starts with ``=``,
+    ``+``, ``-`` or ``@`` (``-2+3+cmd|...`` runs as one too). Only a lone ``-`` and a
+    plain number such as ``-1`` are left as they are."""
+    if text[:1] not in ("=", "+", "-", "@"):
+        return False
+    return not (text == "-" or _PLAIN_NUMBER.fullmatch(text))
+
+
 def _label_to_str(value: Any, feature: Any) -> str:
     """Render a label cell as a folder-safe string (decoding ClassLabel ints)."""
     ClassLabel = import_extra("datasets", "ml").ClassLabel
@@ -570,6 +636,13 @@ def pull_dataset(
     Returns:
         A :class:`~bioamla.catalogs._models.PullResult`.
 
+    Per-row provenance is carried into ``metadata.csv`` when the dataset has it: a
+    license column (``license``, ``licence``, ``attr_lic``) as ``license``, the
+    recordist or author as ``attribution``, a URL as ``attr_url`` and the source
+    collection as ``source``, the columns bioamla's license tooling reads, each made one
+    line of inert text (see :func:`_provenance_value`). Xeno-canto's protocol-relative
+    license URLs (``//creativecommons.org/...``) get ``https:``.
+
     Rows with no label (null, NaN, empty, or ClassLabel's ``-1``; a ``-1`` in a plain
     integer column is a label) are left out, counted in
     the result's ``skipped_unlabeled`` and logged as a warning.
@@ -607,12 +680,15 @@ def pull_dataset(
     split_counts: dict[str, int] = {}
     skipped: dict[str, int] = {}
     skipped_columns: set[str] = set()
+    provenance_fields: set[str] = set()
     try:
         for split_name, ds in splits.items():
             audio_col = _detect_audio_column(ds.features, audio_column)
             label_col = _detect_label_column(ds.features, label_column)
             label_feature = ds.features[label_col]
             _check_single_label(label_feature, label_col)
+            provenance = _provenance_columns(ds.features, {audio_col, label_col})
+            provenance_fields.update(provenance)
             # Rows with no label are left out (and counted) before any audio is decoded.
             keep = [
                 i
@@ -640,7 +716,11 @@ def pull_dataset(
                 rel = f"{label}/{fname}" if subdir_by_label else fname
                 out_path = dest_path / rel
                 save_audio(str(out_path), array, sr, format="wav")
-                rows.append({"file_name": rel, "label": label, "split": split_name})
+                row = {"file_name": rel, "label": label, "split": split_name}
+                row.update(
+                    {out: _provenance_value(example[col]) for out, col in provenance.items()}
+                )
+                rows.append(row)
                 written += 1
             split_counts[split_name] = written
             if verbose:
@@ -665,9 +745,8 @@ def pull_dataset(
     metadata_file = None
     if write_csv and rows:
         metadata_path = dest_path / "metadata.csv"
-        write_metadata_csv(
-            metadata_path, rows, {"file_name", "label", "target", "split"}, merge_existing=False
-        )
+        fields = {"file_name", "label", "target", "split"} | provenance_fields
+        write_metadata_csv(metadata_path, rows, fields, merge_existing=False)
         metadata_file = str(metadata_path)
 
     return PullResult(

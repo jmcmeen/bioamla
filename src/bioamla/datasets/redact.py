@@ -27,6 +27,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -299,7 +300,18 @@ def _table_may_hold_location(path: Path) -> bool:
     others = [name for name in fieldnames if name not in redacted]
     if any(mentions_location(name) for name in others):
         return True
-    return any(looks_like_coordinates(row.get(name) or "") for row in rows for name in others)
+    return any(
+        looks_like_coordinates(value) or _COORDINATE_QUERY.search(value)
+        for row in rows
+        for name in others
+        if (value := row.get(name) or "")
+    )
+
+
+# A URL query or fragment parameter naming a coordinate (``?lat=35.12&lon=-83.45``,
+# ``#lat=35.12``), which the
+# number-pair check doesn't see.
+_COORDINATE_QUERY = re.compile(r"[?&;#](lat|lon|lng|long|latitude|longitude)=", re.IGNORECASE)
 
 
 def unredacted_location_files(dataset_dir: str | Path, *, card: bool = False) -> list[str]:
