@@ -402,6 +402,46 @@ def _load_train_dataset(train_dataset: str, split: str, category_label_column: s
     return _load_hub_dataset(train_dataset, train_dataset, None, split), category_label_column
 
 
+def _with_eval_split(dataset, train_dataset: str, split: str, eval_split: str, label_column):
+    """``dataset`` (the ``split`` of ``train_dataset``) with ``eval_split`` loaded beside it
+    as the ``test`` split that training evaluates on.
+
+    Raises:
+        TrainingError: If ``train_dataset`` has fixed splits of its own, ``eval_split`` is
+            ``split``, or it can't be loaded.
+    """
+    from datasets import DatasetDict
+
+    if isinstance(dataset, DatasetDict):
+        raise TrainingError(
+            f"{train_dataset} has fixed splits ({', '.join(sorted(dataset))}) and is "
+            "evaluated on its own test or validation split, so eval_split "
+            "(--eval-split) doesn't apply to it"
+        )
+    if eval_split == split:
+        raise TrainingError(
+            f"eval_split (--eval-split) is the training split {split!r}; name another "
+            "split, or leave it out to hold out 20% of the training split"
+        )
+    evaluation, _ = _load_train_dataset(train_dataset, eval_split, label_column)
+    if isinstance(evaluation, DatasetDict):  # not reached: only fixed-split sources give one
+        raise TrainingError(f"Could not load the split {eval_split!r} of {train_dataset}")
+    return DatasetDict(train=dataset, test=evaluation)
+
+
+def _note_unused_splits(train_dataset: str, used: set[str]) -> None:
+    """Log the splits of a local Parquet folder that training doesn't use."""
+    path = Path(train_dataset).expanduser()
+    if not path.is_dir():
+        return  # a Hub dataset: listing its splits would need the network
+    unused = sorted(set(_parquet_files(path)) - used)
+    if unused:
+        logger.info(
+            f"Splits of {train_dataset} not used: {', '.join(unused)} "
+            "(eval_split / --eval-split evaluates on one)"
+        )
+
+
 def _parquet_in(folder: Path) -> list[Path]:
     """The ``.parquet`` files directly in ``folder`` (none if it isn't a folder), sorted."""
     if not folder.is_dir():
@@ -768,6 +808,7 @@ def train_ast(
     training_dir: str = ".",
     base_model: str = DEFAULT_BASE_MODEL,
     split: str = "train",
+    eval_split: str | None = None,
     category_label_column: str = "category",
     learning_rate: float = 5.0e-5,
     num_train_epochs: int = 1,
@@ -813,6 +854,11 @@ def train_ast(
             ``{training_dir}/best_model``, runs to ``/runs``, logs to ``/logs``.
         base_model: Pretrained AST checkpoint to fine-tune.
         split: Split to use for single-split HuggingFace datasets.
+        eval_split: A split of the same HuggingFace dataset or Parquet folder to
+            evaluate on (e.g. ``"test"`` or ``"validation"``). Without it, 20% of
+            ``split`` is held out, stratified by label. A dataset with fixed splits
+            (a CSV's ``split`` column, or split folders) evaluates on its own test
+            or validation split, so it can't take this.
         category_label_column: Label column name for HF/CSV datasets.
         augmentation: On-the-fly training augmentation; ``None`` disables it.
         augment_multiplier: Repeat the training split N times (with augmentation)
@@ -904,9 +950,12 @@ def train_ast(
             raise TrainingCancelled(f"Training cancelled before {phase}")
 
     _check_stop("loading the dataset")
+    label_column_option = category_label_column
     dataset, category_label_column = _load_train_dataset(
         train_dataset, split, category_label_column
     )
+    if eval_split is not None:
+        dataset = _with_eval_split(dataset, train_dataset, split, eval_split, label_column_option)
 
     class_names, label_to_id = _label_ids(dataset, category_label_column)
     num_labels = len(class_names)
@@ -944,8 +993,28 @@ def train_ast(
 
     if isinstance(dataset, Dataset):
         dataset = _split_off_eval(dataset, num_labels)
+        evaluated_on = None
+        logger.info(
+            f"Training on {len(dataset['train'])} rows of split {split!r}, evaluating on "
+            f"{len(dataset['test'])} held out from it (20%). To evaluate on one of the "
+            "dataset's own splits, pass eval_split (--eval-split)."
+        )
+        _note_unused_splits(train_dataset, {split})
     elif isinstance(dataset, DatasetDict) and "test" not in dataset:
         dataset = _split_off_eval(dataset["train"], num_labels)
+        evaluated_on = None
+        logger.info(
+            f"Training on {len(dataset['train'])} rows of the 'train' split, evaluating "
+            f"on {len(dataset['test'])} held out from it (20%)"
+        )
+    else:
+        evaluated_on = eval_split or "test"
+        logger.info(
+            f"Training on {len(dataset['train'])} rows, evaluating on "
+            f"{len(dataset['test'])} rows of split {evaluated_on!r}"
+        )
+        if eval_split is not None:
+            _note_unused_splits(train_dataset, {split, eval_split})
 
     augment = augmentation is not None
 
@@ -1032,6 +1101,7 @@ def train_ast(
             dataset = dataset.select(rows)
             logger.info(f"  Removed {removed} corrupted files")
 
+    train_rows, eval_rows = len(dataset["train"]), len(dataset["test"])
     feature_extractor.do_normalize = False
 
     if isinstance(dataset, DatasetDict) and "train" in dataset:
@@ -1290,4 +1360,7 @@ def train_ast(
         epochs=num_train_epochs,
         final_accuracy=final_accuracy,
         final_loss=final_loss,
+        train_rows=train_rows,
+        eval_rows=eval_rows,
+        eval_split=evaluated_on,
     )

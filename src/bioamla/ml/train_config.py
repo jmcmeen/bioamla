@@ -210,6 +210,7 @@ AST_TRAIN_DEFAULTS: dict = {
     "training_dir": ".",
     "base_model": "MIT/ast-finetuned-audioset-10-10-0.4593",
     "split": "train",
+    "eval_split": None,
     "category_label_column": "category",
     "report_to": "tensorboard",
     "learning_rate": 5.0e-5,
@@ -307,7 +308,7 @@ _AUGMENTATION_LAYERS = (
 )
 
 
-_OPTIONAL_STR = {"mlflow_tracking_uri", "mlflow_experiment_name", "mlflow_run_name"}
+_OPTIONAL_STR = {"eval_split", "mlflow_tracking_uri", "mlflow_experiment_name", "mlflow_run_name"}
 
 
 def _check_option(name: str, value: object) -> None:
@@ -519,6 +520,7 @@ def train_ast_from_options(
         training_dir=o["training_dir"],
         base_model=o["base_model"],
         split=o["split"],
+        eval_split=o["eval_split"],
         category_label_column=o["category_label_column"],
         learning_rate=o["learning_rate"],
         num_train_epochs=o["num_train_epochs"],

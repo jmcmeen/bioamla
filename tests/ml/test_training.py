@@ -217,6 +217,13 @@ class TestTrainConfigOverlay:
         out = resolve_train_options({"num_train_epochs": 3})
         assert out == {**AST_TRAIN_DEFAULTS, "num_train_epochs": 3}
 
+    def test_eval_split_reaches_train_ast(self) -> None:
+        from bioamla.ml.train_config import train_ast_from_options
+
+        with patch("bioamla.ml.training.train_ast") as train:
+            train_ast_from_options("owner/ds", {"eval_split": "validation"})
+        assert train.call_args.kwargs["eval_split"] == "validation"
+
     def test_config_fills_unset_options(self, tmp_path) -> None:
         from bioamla.ml.train_config import resolve_train_options
 
@@ -594,6 +601,35 @@ class TestLoadTrainDatasetRouting:
 
         assert train["label"] == ["frog", "bird", "frog"]
         assert test["label"] == ["owl"]
+
+    def test_eval_split_is_loaded_beside_the_training_split(self, tmp_path, caplog) -> None:
+        from bioamla.ml.training import _load_train_dataset, _note_unused_splits, _with_eval_split
+
+        _write_parquet(tmp_path / "train-00000-of-00001.parquet", ["frog", "bird"])
+        _write_parquet(tmp_path / "test-00000-of-00001.parquet", ["frog"])
+        _write_parquet(tmp_path / "test_5s-00000-of-00001.parquet", ["owl"])
+        train, _ = _load_train_dataset(str(tmp_path), "train", "label")
+
+        both = _with_eval_split(train, str(tmp_path), "train", "test", "label")
+        assert both["train"]["label"] == ["frog", "bird"]
+        assert both["test"]["label"] == ["frog"]
+        with caplog.at_level("INFO", logger="bioamla.ml.training"):
+            _note_unused_splits(str(tmp_path), {"train", "test"})
+        assert "not used: test_5s" in caplog.text
+
+    def test_eval_split_errors(self, tmp_path) -> None:
+        from bioamla.ml.training import _load_train_dataset, _with_eval_split
+        from datasets import Dataset, DatasetDict
+
+        _write_parquet(tmp_path / "train-00000-of-00001.parquet", ["frog", "bird"])
+        train, _ = _load_train_dataset(str(tmp_path), "train", "label")
+        with pytest.raises(TrainingError, match="is the training split"):
+            _with_eval_split(train, str(tmp_path), "train", "train", "label")
+        with pytest.raises(TrainingError, match=r"no Parquet files for the split 'dev'"):
+            _with_eval_split(train, str(tmp_path), "train", "dev", "label")
+        fixed = DatasetDict(train=Dataset.from_dict({"a": [1]}), test=Dataset.from_dict({"a": [1]}))
+        with pytest.raises(TrainingError, match=r"fixed splits \(test, train\)"):
+            _with_eval_split(fixed, "meta.csv", "train", "test", "label")
 
     def test_parquet_path_with_glob_characters(self, tmp_path) -> None:
         from bioamla.ml.training import _load_train_dataset
@@ -1066,6 +1102,40 @@ class TestTrainAst:
         assert metrics["precision"] == 1.0  # binary: the one predicted 1 is right
         assert metrics["recall"] == pytest.approx(1 / 3)
         assert all(isinstance(v, float) for v in metrics.values())
+
+    @pytest.mark.parametrize("eval_split", [None, "test"])
+    def test_the_result_says_what_was_evaluated(self, tmp_path, eval_split) -> None:
+        import bioamla.ml.training as training
+        from datasets import Dataset
+
+        whole = _real_dataset_dict(tmp_path)
+        loads = []
+
+        def load(train_dataset, split, label_column):
+            loads.append(split)
+            rows = 10 if split == "train" else 3
+            part = Dataset.from_dict(
+                {"audio": [whole["train"]["audio"][i % 4] for i in range(rows)],
+                 "category": ["x", "y"] * (rows // 2) + ["x"] * (rows % 2)}
+            )  # fmt: skip
+            return part, "category"
+
+        fake_trainer = MagicMock()
+        fake_trainer.state = SimpleNamespace(log_history=[{"eval_accuracy": 0.5}])
+        fake_trainer.accelerator = None
+        with (
+            self._mocks(fake_trainer, tmp_path),
+            patch.object(training, "_load_train_dataset", load),
+        ):
+            result = training.train_ast(train_dataset="owner/ds", training_dir=str(tmp_path),
+                                        dataloader_num_workers=1, eval_split=eval_split)  # fmt: skip
+        if eval_split is None:
+            assert loads == ["train"]
+            assert (result.train_rows, result.eval_rows, result.eval_split) == (8, 2, None)
+        else:
+            assert loads == ["train", "test"]
+            assert (result.train_rows, result.eval_rows, result.eval_split) == (10, 3, "test")
+        assert result.to_dict()["eval_split"] == eval_split
 
     def test_training_never_forks_this_torch_live_process(self, tmp_path, monkeypatch) -> None:
         """datasets forks its workers and torch's thread pool deadlocks in a forked child
