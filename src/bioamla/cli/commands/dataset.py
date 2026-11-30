@@ -190,6 +190,8 @@ def dataset_stats(dataset_dir: str, metadata_filename: str) -> None:
     echo("=" * 50)
     print_kv("Total files", stats["total_files"])
     print_kv("Labels", stats["num_categories"])
+    if stats.get("multi_label"):
+        print_kv("Multi-label", f"yes; {stats['unlabeled']} clip(s) with no label")
     if stats.get("splits"):
         split_str = ", ".join(f"{k}={v}" for k, v in sorted(stats["splits"].items()))
         print_kv("Splits", split_str)
@@ -253,7 +255,7 @@ def dataset_manifest(
     manifest, output_path = written["manifest"], written["output"]
     if not quiet:
         print_success(f"Wrote manifest: {output_path}")
-        echo(f"  classes: {len(manifest.label2id)}  files: {sum(manifest.class_counts.values())}")
+        echo(f"  classes: {len(manifest.label2id)}  files: {manifest.file_count}")
         if manifest.splits:
             split_str = ", ".join(f"{k}={v}" for k, v in sorted(manifest.splits.items()))
             echo(f"  splits: {split_str}")

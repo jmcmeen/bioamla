@@ -15,6 +15,15 @@ All notable changes to this project are documented here. The format is based on
   The examples now log in with `hf auth login`: the `huggingface-cli` command they named isn't
   part of current huggingface_hub releases.
 
+### Fixed
+
+- `dataset stats`, the dataset manifest and the dataset card count a multi-label folder's
+  labels (as `catalogs hf pull-dataset` writes one: a `labels` column, each clip's labels
+  joined with `;`): each label counts the clips holding it, and the clips with none are
+  reported. They found no labels in it. The card says the dataset is multi-label, and its
+  total is the number of clips listed in `metadata.csv` (the manifest keeps it as
+  `total_files`), not the sum of the label counts (#430).
+
 ## [0.5.23] - 2026-11-30
 
 ### Added

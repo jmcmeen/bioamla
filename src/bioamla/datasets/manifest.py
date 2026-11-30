@@ -16,7 +16,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from bioamla.datasets._metadata import read_metadata_csv
+from bioamla.datasets._metadata import is_multi_label, read_metadata_csv, row_labels
 from bioamla.datasets.annotation_utils import create_label_map
 from bioamla.exceptions import DatasetError, InvalidInputError, NotFoundError
 
@@ -58,6 +58,18 @@ class DatasetManifest:
     sites: list[dict[str, Any]] = field(default_factory=list)
     #: Files per license, as ``metadata.csv`` gives it (``attr_lic``, else ``license``).
     licenses: dict[str, int] = field(default_factory=dict)
+    #: A multi-label dataset (a ``labels`` column): a clip holds several labels or none,
+    #: so ``class_counts`` counts clips per label and doesn't sum to the clip count.
+    multi_label: bool = False
+    #: Clips with no label (a multi-label dataset's clips with no event).
+    unlabeled: int = 0
+    #: Clips or files listed in metadata.csv (0 in manifests written before it was kept).
+    total_files: int = 0
+
+    @property
+    def file_count(self) -> int:
+        """The clips or files the dataset holds."""
+        return self.total_files or sum(self.class_counts.values())
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -93,10 +105,10 @@ def build_manifest_from_metadata(
     if not metadata_path.exists():
         raise NotFoundError(f"Metadata file not found: {metadata_path}")
 
-    rows, _ = read_metadata_csv(metadata_path)
+    rows, fieldnames = read_metadata_csv(metadata_path)
+    multi = is_multi_label(fieldnames)
 
-    labels = [(r.get("label") or r.get("category") or "") for r in rows]
-    labels = [label_value for label_value in labels if label_value]
+    labels = [label_value for r in rows for label_value in row_labels(r, multi)]
     label2id = create_label_map(sorted(set(labels)))
     id2label = {idx: label_value for label_value, idx in label2id.items()}
 
@@ -104,14 +116,16 @@ def build_manifest_from_metadata(
     splits: dict[str, int] = {}
     sources_counter: dict[str, int] = {}
     licenses: dict[str, int] = {}
+    unlabeled = 0
     for row in rows:
         # The order `dataset license` reads them in.
         license_value = (row.get("attr_lic") or row.get("license") or "").strip()
         if license_value:
             licenses[license_value] = licenses.get(license_value, 0) + 1
-        label_value = row.get("label") or row.get("category")
-        if label_value:
+        row_label_values = row_labels(row, multi)
+        for label_value in row_label_values:
             class_counts[label_value] = class_counts.get(label_value, 0) + 1
+        unlabeled += not row_label_values
         split_value = row.get("split")
         if split_value:
             splits[split_value] = splits.get(split_value, 0) + 1
@@ -134,6 +148,9 @@ def build_manifest_from_metadata(
         sample_rate=sample_rate,
         metadata_file=metadata_filename,
         licenses=dict(sorted(licenses.items())),
+        multi_label=multi,
+        unlabeled=unlabeled,
+        total_files=len(rows),
         **recording,
     )
 
@@ -280,11 +297,15 @@ def build_dataset_card(
         "",
     ]
 
-    total = sum(manifest.class_counts.values())
     body = [f"# {manifest.name or 'Audio dataset'}", ""]
     body.append(f"- **Kind:** {manifest.kind}")
-    body.append(f"- **Total clips/files:** {total}")
+    body.append(f"- **Total clips/files:** {manifest.file_count}")
     body.append(f"- **Classes:** {len(manifest.label2id)}")
+    if manifest.multi_label:
+        body.append(
+            "- **Multi-label:** each clip's labels are in the `labels` column, joined with "
+            f"`;`; {manifest.unlabeled} clip(s) have none (no event)"
+        )
     if manifest.sample_rate:
         body.append(f"- **Sample rate:** {manifest.sample_rate} Hz")
     if manifest.splits:
@@ -293,7 +314,8 @@ def build_dataset_card(
     body.append("")
 
     if manifest.class_counts:
-        body += ["## Classes", "", "| label | id | count |", "|---|---|---|"]
+        count = "clips" if manifest.multi_label else "count"
+        body += ["## Classes", "", f"| label | id | {count} |", "|---|---|---|"]
         for label, idx in sorted(manifest.label2id.items(), key=lambda kv: kv[1]):
             body.append(f"| {label} | {idx} | {manifest.class_counts.get(label, 0)} |")
         body.append("")
