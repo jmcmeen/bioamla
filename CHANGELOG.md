@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.24] - 2026-11-30
+
 ### Added
 
 - `examples/09_birdset_train_ast.sh`: train an AST on a BirdSet subset (HSN) from its Parquet
@@ -1650,7 +1652,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.23...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.24...HEAD
+[0.5.24]: https://github.com/jmcmeen/bioamla/compare/v0.5.23...v0.5.24
 [0.5.23]: https://github.com/jmcmeen/bioamla/compare/v0.5.22...v0.5.23
 [0.5.22]: https://github.com/jmcmeen/bioamla/compare/v0.5.21...v0.5.22
 [0.5.21]: https://github.com/jmcmeen/bioamla/compare/v0.5.20...v0.5.21
