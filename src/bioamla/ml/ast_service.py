@@ -318,6 +318,11 @@ def evaluate_directory(
         raise NotFoundError("No audio files found that match ground truth labels")
 
     model = load_pretrained_ast_model(model_path, use_fp16=use_fp16)
+    if getattr(model.config, "problem_type", None) == "multi_label_classification":
+        raise InvalidInputError(
+            f"{model_path} is a multi-label model; evaluation compares one label per file "
+            "and can't score it yet"
+        )
     feature_extractor = get_cached_feature_extractor(model_path)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 

@@ -77,6 +77,7 @@ def classify_file(
     segment_duration: int = 0,
     overlap: int = 0,
     min_confidence: float = 0.0,
+    threshold: float = 0.5,
     resample_freq: int = 16000,
     output: str | Path | None = None,
     top_k: int = 0,
@@ -89,6 +90,7 @@ def classify_file(
         segment_duration: Classify N-second segments (0: the whole file).
         overlap: Overlap between segments (s).
         min_confidence: Leave out predictions below this.
+        threshold: For a multi-label model, the score a label needs to be reported.
         resample_freq: The model's sample rate.
         output: A CSV to save ``filepath, start, stop, prediction, confidence`` to
             (with ``top_k``, also ``margin`` and ``top``: ``label:confidence`` pairs,
@@ -103,7 +105,7 @@ def classify_file(
 
     if top_k < 0:
         raise InvalidInputError(f"top_k must be 0 or more, got {top_k}")
-    inference = ASTInference(model_path=model_path, sample_rate=resample_freq)
+    inference = ASTInference(model_path=model_path, sample_rate=resample_freq, threshold=threshold)
     if segment_duration > 0:
         results = inference.predict_segments(
             str(file), clip_length=segment_duration, overlap=overlap, top_k=top_k

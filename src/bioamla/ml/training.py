@@ -378,8 +378,8 @@ def _multi_label_ids(dataset, label_column: str) -> tuple[list[str], dict[Any, i
     event).
 
     Raises:
-        TrainingError: If an id is outside the ``ClassLabel``'s classes, or the training
-            rows hold fewer than two classes.
+        TrainingError: If an id is outside the ``ClassLabel``'s classes, a class name
+            contains ``;``, or the training rows hold fewer than two classes.
     """
     from datasets import ClassLabel, Dataset
 
@@ -402,6 +402,12 @@ def _multi_label_ids(dataset, label_column: str) -> tuple[list[str], dict[Any, i
         distinct = sorted({v for row in rows for v in row}, key=lambda v: (isinstance(v, str), v))
         names, to_id = [str(v) for v in distinct], {v: i for i, v in enumerate(distinct)}
         present = {str(v) for row in train[label_column] for v in row or []}
+    clash = next((n for n in names if ";" in n), None)
+    if clash is not None:
+        raise TrainingError(
+            f"The class {clash!r} in {label_column!r} contains ';', which separates a "
+            "multi-label model's labels in its predictions"
+        )
     _check_two_classes(present, label_column)
     unseen = sorted({names[to_id[v]] for row in rows for v in row} - present)
     if unseen:

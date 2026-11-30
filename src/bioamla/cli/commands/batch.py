@@ -812,6 +812,14 @@ def models() -> None:
 )
 @click.option("--min-confidence", default=0.0, type=float, help="Minimum confidence threshold")
 @click.option(
+    "--threshold",
+    default=0.5,
+    show_default=True,
+    type=click.FloatRange(0.0, 1.0),
+    help="For a multi-label model: report every label scoring at least this (0-1); "
+    "the prediction lists them joined with ';', empty when none does",
+)
+@click.option(
     "--segment-seconds",
     "segment_duration",
     default=0,
@@ -829,6 +837,7 @@ def models_predict(
     model,
     top_k,
     min_confidence,
+    threshold,
     segment_duration,
     overlap,
     max_workers,
@@ -845,7 +854,7 @@ def models_predict(
     result = _run_batch_operation(
         "batch.models.predict", input_dir=input_dir, input_file=input_file, output_dir=output_dir, max_workers=max_workers, recursive=recursive, quiet=quiet,
         header=f"Running AST predictions with model {model}...",
-        model=model, top_k=top_k, min_confidence=min_confidence,
+        model=model, top_k=top_k, min_confidence=min_confidence, threshold=threshold,
         segment_duration=segment_duration, overlap=overlap,
     )  # fmt: skip
     _report(result, output_dir, quiet)

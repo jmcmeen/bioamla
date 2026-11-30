@@ -24,7 +24,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Union
 
-from bioamla.exceptions import ModelError
+from bioamla.exceptions import InvalidInputError, ModelError
 from bioamla.ml.ast import mono_waveform
 
 if TYPE_CHECKING:
@@ -75,19 +75,32 @@ class ASTPredictionResult:
     logits: list[float] | None = None
     top_k_labels: list[str] | None = None
     top_k_scores: list[float] | None = None
+    #: A multi-label model's labels at or above its threshold, best first, with their
+    #: scores (``None`` for a single-label model; empty when it heard nothing).
+    detected: list[tuple[str, float]] | None = None
 
     @property
     def margin(self) -> float | None:
-        """Top-1 minus top-2 confidence, when the ranked labels hold at least two."""
+        """Top-1 minus top-2 confidence, when the ranked labels hold at least two.
+
+        ``None`` for a multi-label model: its scores are independent, so the gap
+        between two of them says nothing about how sure the top one is."""
+        if self.detected is not None:
+            return None
         scores = self.top_k_scores or []
         return scores[0] - scores[1] if len(scores) >= 2 else None
 
     def ranked(self) -> dict[str, Any]:
         """The ranked labels as JSON reports them: ``top`` (``[{"label",
         "confidence"}]``, best first) and ``margin``; empty when not ranked."""
-        if self.top_k_labels is None:
-            return {}
-        return {"top": self.top(), "margin": self.margin}
+        ranked: dict[str, Any] = {}
+        if self.top_k_labels is not None:
+            ranked = {"top": self.top(), "margin": self.margin}
+        if self.detected is not None:
+            ranked["labels"] = [
+                {"label": label, "confidence": score} for label, score in self.detected
+            ]
+        return ranked
 
     def ranked_cells(self) -> dict[str, str]:
         """The ranked labels as CSV cells: ``margin`` and ``top``
@@ -122,6 +135,7 @@ class ASTInference:
         model_path: str,
         sample_rate: int = 16000,
         device: Union[str, "torch.device"] | None = None,
+        threshold: float = 0.5,
     ):
         """
         Initialize the inference engine and load the model.
@@ -130,7 +144,16 @@ class ASTInference:
             model_path: Path to the trained AST model or a HuggingFace identifier.
             sample_rate: Target sample rate for audio preprocessing.
             device: Inference device (auto-detected if None).
+            threshold: For a multi-label model, the score a label needs to be
+                reported (each class is scored on its own, 0 to 1).
+
+        Raises:
+            ModelError: If the model cannot be loaded.
+            InvalidInputError: If ``threshold`` isn't between 0 and 1.
         """
+        if not 0 <= threshold <= 1:
+            raise InvalidInputError(f"threshold must be between 0 and 1, got {threshold}")
+        self.threshold = threshold
         torch = _require_torch()
         _, AutoModelForAudioClassification = _require_transformers()
         from bioamla.ml.device import get_device
@@ -160,7 +183,13 @@ class ASTInference:
 
         self.id2label = self.model.config.id2label
         self.label2id = self.model.config.label2id
-        logger.info(f"Model loaded with {len(self.id2label)} classes")
+        # A multi-label model scores each class on its own (sigmoid): it reports every
+        # label at or above the threshold, or none.
+        self.multi_label = (
+            getattr(self.model.config, "problem_type", None) == "multi_label_classification"
+        )
+        kind = "multi-label, " if self.multi_label else ""
+        logger.info(f"Model loaded ({kind}{len(self.id2label)} classes)")
 
     def predict(
         self, audio_path: str, return_logits: bool = False, top_k: int = 0
@@ -294,14 +323,27 @@ class ASTInference:
         except Exception as e:
             raise ModelError(f"AST inference failed for {audio_path}: {e}") from e
         logits = outputs.logits[0]
-        probs = torch.softmax(logits, dim=-1)
-        labels, scores = self._rank(probs, max(top_k, 1))
+        if self.multi_label:
+            probs = torch.sigmoid(logits)
+            labels, scores = self._rank(probs, len(probs))
+            detected = [(label, score) for label, score in zip(labels, scores, strict=True)
+                        if score >= self.threshold]  # fmt: skip
+            labels, scores = labels[: max(top_k, 1)], scores[: max(top_k, 1)]
+            # Every label at or above the threshold, joined with ";"; empty for none.
+            predicted = ";".join(label for label, _ in detected)
+            confidence = detected[0][1] if detected else scores[0]
+        else:
+            probs = torch.softmax(logits, dim=-1)
+            labels, scores = self._rank(probs, max(top_k, 1))
+            detected = None
+            predicted, confidence = labels[0], scores[0]
         return ASTPredictionResult(
             filepath=audio_path,
             start_time=start,
             end_time=end,
-            predicted_label=labels[0],
-            confidence=scores[0],
+            predicted_label=predicted,
+            confidence=confidence,
+            detected=detected,
             logits=logits.cpu().tolist() if return_logits else None,
             top_k_labels=labels if top_k > 0 else None,
             top_k_scores=scores if top_k > 0 else None,

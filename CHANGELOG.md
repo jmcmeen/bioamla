@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- Prediction with a multi-label model: `models ast predict`, `batch models predict` and
+  `ASTInference` score each class on its own (sigmoid) and report every label at or above
+  `--threshold` (`threshold=`, default 0.5), best first. The prediction is those labels joined
+  with `;`, empty when none reaches it, so CSV columns are unchanged; JSON adds `labels` with
+  each score, and `margin` is null. Turning such predictions into annotations gives one
+  annotation per label (each with its own score when the ranked labels are there) and skips
+  empty ones. `models ast evaluate`, `ast_predict()`, `ast_predict_batch()` and
+  `wav_ast_inference()`, which take the single best class, refuse a multi-label model, and
+  multi-label training refuses a class name containing `;`. Single-label models predict as
+  before (#427).
+
 ## [0.5.21] - 2026-11-30
 
 ### Added
