@@ -430,10 +430,13 @@ def multi_label_metrics(logits: Any, references: Any, threshold: float = 0.5) ->
 
     ``cmap`` is the macro average precision over the classes that occur in
     ``references`` (BirdSet's cmAP), ``auroc`` the macro ROC AUC over the classes that
-    occur and are also absent somewhere, ``f1_micro``/``f1_macro`` are taken at
-    ``threshold`` on the sigmoid scores (macro over the classes that occur or are
-    predicted), and ``accuracy`` is the share of rows whose whole label set is predicted
-    exactly.
+    occur and are also absent somewhere, ``f1_micro``/``f1_macro`` count a class as
+    predicted when its sigmoid score is at least ``threshold`` (compared on the logit
+    scale; macro over the classes that occur or are predicted), and ``accuracy`` is the
+    share of rows whose whole label set is predicted exactly.
+
+    Raises:
+        TrainingError: If ``threshold`` is not strictly between 0 and 1.
     """
     import math
 
@@ -1790,6 +1793,16 @@ def train_ast(
                     final_cmap = float(entry["eval_cmap"])
                 if final_accuracy is not None and final_loss is not None:
                     break
+            # With the best checkpoint loaded by cmAP, report that checkpoint's cmAP,
+            # not the last evaluation's.
+            best_metric = getattr(trainer.state, "best_metric", None)
+            if (
+                final_cmap is not None
+                and load_best_model_at_end
+                and metric_for_best_model == "cmap"
+                and best_metric is not None
+            ):
+                final_cmap = float(best_metric)
             status = "finished"
             # The model is saved, so the run has finished; a failed summary write
             # only warns.
@@ -1797,7 +1810,11 @@ def train_ast(
             summary = {
                 "run_id": run_id,
                 "params": run_params,
-                "result": {"final_accuracy": final_accuracy, "final_loss": final_loss},
+                "result": {
+                    "final_accuracy": final_accuracy,
+                    "final_loss": final_loss,
+                    "final_cmap": final_cmap,
+                },
             }
             try:
                 summary_path.write_text(json.dumps(summary, indent=2, default=str) + "\n")

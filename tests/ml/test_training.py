@@ -482,8 +482,14 @@ class TestMultiLabel:
         assert sat["cmap"] == 1.0
         # A class absent from both truth and predictions doesn't drag macro F1 down.
         assert m["f1_macro"] == 1.0
-        with pytest.raises(TrainingError, match="between 0 and 1"):
-            multi_label_metrics(logits, truth, threshold=1.0)
+        for bad in (0.0, 1.0):
+            with pytest.raises(TrainingError, match="between 0 and 1"):
+                multi_label_metrics(logits, truth, threshold=bad)
+        # The threshold is a sigmoid score: a logit of 1.0 (score 0.73) counts at 0.7,
+        # not at 0.8.
+        one = np.array([[1.0]]), np.array([[1.0]])
+        assert multi_label_metrics(*one, threshold=0.7)["f1_micro"] == 1.0
+        assert multi_label_metrics(*one, threshold=0.8)["f1_micro"] == 0.0
 
     def test_label_ids_from_class_label_lists(self) -> None:
         from bioamla.ml.training import _multi_hot, _multi_label_ids
@@ -1321,6 +1327,7 @@ class TestTrainAst:
         assert result.epochs == 2
         assert result.final_accuracy == 0.75
         assert result.final_loss == 0.3
+        assert result.final_cmap is None  # a single-label run has no cmAP
         fake_trainer.train.assert_called_once()
         fake_trainer.save_model.assert_called_once()
         # The Trainer saves the feature extractor with the model (and checkpoints).
@@ -1554,7 +1561,13 @@ class TestTrainAst:
             test=listed(whole["test"], [["y"], [], ["x"], ["x", "y"]]),
         )
         fake_trainer = MagicMock()
-        fake_trainer.state = SimpleNamespace(log_history=[{"eval_accuracy": 0.5}])
+        # The last evaluation scored 0.55, but the best checkpoint (loaded at the end)
+        # scored 0.62: the run reports the saved model's cmAP.
+        history = [
+            {"eval_accuracy": 0.4, "eval_loss": 0.6, "eval_cmap": 0.62},
+            {"eval_accuracy": 0.5, "eval_loss": 0.5, "eval_cmap": 0.55},
+        ]
+        fake_trainer.state = SimpleNamespace(log_history=history, best_metric=0.62)
         fake_trainer.accelerator = None
         trainer_cls = MagicMock(return_value=fake_trainer)
         with (
@@ -1562,8 +1575,8 @@ class TestTrainAst:
             patch.object(training, "_load_train_dataset", return_value=(fixed, "category")),
             caplog.at_level("INFO", logger="bioamla.ml.training"),
         ):
-            training.train_ast(train_dataset="ds", training_dir=str(tmp_path),
-                               dataloader_num_workers=1)  # fmt: skip
+            result = training.train_ast(train_dataset="ds", training_dir=str(tmp_path),
+                                        dataloader_num_workers=1)  # fmt: skip
             from transformers import ASTForAudioClassification
 
             config = ASTForAudioClassification.from_pretrained.call_args.kwargs["config"]
@@ -1580,6 +1593,11 @@ class TestTrainAst:
         )
         assert metrics["accuracy"] == 1.0 and "cmap" in metrics
         assert best_metric == "cmap"
+        assert result.final_cmap == 0.62
+        import json
+
+        summary = json.loads((tmp_path / "best_model" / "bioamla_run.json").read_text())
+        assert summary["result"]["final_cmap"] == 0.62
 
     def test_multi_label_needs_a_list_column(self, tmp_path) -> None:
         import bioamla.ml.training as training
