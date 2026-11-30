@@ -60,3 +60,38 @@ class TestMultiLabelPredictions:
         rows = [{"start": 0, "stop": 5, "label": "noise;frog"}]
         anns = predictions_to_annotations(rows, exclude_labels=["noise"])
         assert [a.label for a in anns] == ["frog"]
+
+    def test_an_empty_csv_cell_read_by_pandas_is_skipped(self, tmp_path) -> None:
+        import pandas as pd
+
+        path = tmp_path / "p.csv"
+        path.write_text(
+            "filepath,start,stop,prediction,confidence\nx.wav,0,3,,0.3\nx.wav,3,6,frog;bird,0.9\n"
+        )
+        anns = predictions_to_annotations(pd.read_csv(path).to_dict("records"))
+        assert [a.label for a in anns] == ["frog", "bird"]
+
+    def test_each_label_takes_its_own_score(self) -> None:
+        rows = [
+            {"start": 0, "stop": 5, "label": "frog;bird", "confidence": 0.98,
+             "top": "frog:0.980000;bird:0.510000;owl:0.100000"},
+        ]  # fmt: skip
+        anns = predictions_to_annotations(rows)
+        assert [(a.label, a.confidence) for a in anns] == [("frog", 0.98), ("bird", 0.51)]
+        # min_confidence applies to each label's own score.
+        kept = predictions_to_annotations(rows, min_confidence=0.8)
+        assert [a.label for a in kept] == ["frog"]
+
+    def test_json_labels_give_the_scores(self) -> None:
+        rows = [
+            {"start": 0, "stop": 5, "label": "frog;bird", "confidence": 0.98,
+             "labels": [{"label": "frog", "confidence": 0.98},
+                        {"label": "bird", "confidence": 0.51}]},
+        ]  # fmt: skip
+        anns = predictions_to_annotations(rows)
+        assert [a.confidence for a in anns] == [0.98, 0.51]
+
+    def test_without_ranked_labels_only_the_first_gets_the_confidence(self) -> None:
+        rows = [{"start": 0, "stop": 5, "label": "frog;bird", "confidence": 0.98}]
+        anns = predictions_to_annotations(rows)
+        assert [a.confidence for a in anns] == [0.98, None]

@@ -110,7 +110,7 @@ def batch_predict_files(
                 **pred.ranked(),
             }
         )
-        return f"{audio_path}: {pred.predicted_label} ({pred.confidence:.4f})"
+        return f"{audio_path}: {pred.predicted_label or '(none)'} ({pred.confidence:.4f})"
 
     result = run_batch(
         files,

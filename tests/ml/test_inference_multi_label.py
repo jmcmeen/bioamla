@@ -116,3 +116,14 @@ def test_the_cli_prints_none_for_an_empty_prediction(multi_label_ast, clip) -> N
     )  # fmt: skip
     assert result.exit_code == 0, result.output
     assert "(none)" in result.output
+
+
+def test_the_argmax_helpers_refuse_a_multi_label_model(multi_label_ast) -> None:
+    from bioamla.exceptions import InvalidInputError
+    from bioamla.ml.ast import ast_predict, ast_predict_batch
+
+    model = transformers.ASTForAudioClassification.from_pretrained(multi_label_ast)
+    features = torch.zeros(1, 128, 128)
+    for predict in (ast_predict, ast_predict_batch):
+        with pytest.raises(InvalidInputError, match="multi-label"):
+            predict(features, model)

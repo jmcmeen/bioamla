@@ -21,10 +21,10 @@ Performance features:
 import logging
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from bioamla.common.config import config_dataclass
-from bioamla.exceptions import ModelError
+from bioamla.exceptions import InvalidInputError, ModelError
 
 logger = logging.getLogger(__name__)
 
@@ -218,6 +218,17 @@ def _on_model_device(input_values, model, torch):
     return input_values
 
 
+def _refuse_multi_label(model: Any) -> None:
+    """These helpers take the single best class (argmax); a multi-label model scores each
+    class on its own and is predicted with :class:`bioamla.ml.inference.ASTInference`."""
+    config = getattr(model, "config", None)
+    if getattr(config, "problem_type", None) == "multi_label_classification":
+        raise InvalidInputError(
+            "This is a multi-label model; predict with ASTInference (models ast predict), "
+            "which reports every label above a threshold"
+        )
+
+
 def ast_predict(input_values: "torch.Tensor", model: "AutoModelForAudioClassification") -> str:
     """
     Run an AST model on preprocessed features and return the predicted label.
@@ -230,8 +241,10 @@ def ast_predict(input_values: "torch.Tensor", model: "AutoModelForAudioClassific
         The predicted class label.
 
     Raises:
+        InvalidInputError: If ``model`` is a multi-label model.
         ModelError: If inference fails.
     """
+    _refuse_multi_label(model)
     torch = _require_torch()
     try:
         input_values = _on_model_device(input_values, model, torch)
@@ -257,8 +270,10 @@ def ast_predict_batch(
         Predicted class labels, one per item in the batch.
 
     Raises:
+        InvalidInputError: If ``model`` is a multi-label model.
         ModelError: If inference fails.
     """
+    _refuse_multi_label(model)
     torch = _require_torch()
     try:
         input_values = _on_model_device(input_values, model, torch)
@@ -286,6 +301,7 @@ def wav_ast_inference(wave_path: str, model_path: str, sample_rate: int) -> str:
         The predicted class label.
 
     Raises:
+        InvalidInputError: If the model is a multi-label model.
         ModelError: If loading or inference fails.
     """
     torch = _require_torch()

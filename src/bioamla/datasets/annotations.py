@@ -938,6 +938,46 @@ def create_annotation(
     )
 
 
+def _is_blank(value: Any) -> bool:
+    """None, an empty or "nan" string, or a float NaN (pandas' empty CSV cell)."""
+    if value is None:
+        return True
+    if isinstance(value, float):
+        return value != value
+    return str(value).strip() in ("", "nan")
+
+
+def _prediction_labels(value: Any) -> list[str]:
+    """A prediction's labels: a multi-label model joins the labels it detected with
+    ";" and leaves the field empty when it detected none."""
+    if value is None or (isinstance(value, float) and value != value):
+        return []
+    return [part for part in (p.strip() for p in str(value).split(";")) if part]
+
+
+def _label_scores(row: dict[str, Any]) -> dict[str, float]:
+    """Each label's own score, from JSON's ``labels`` list or the CSV ``top`` cell
+    (``label:score;...``); empty when the row has neither."""
+    listed = row.get("labels")
+    if isinstance(listed, list):
+        return {
+            str(e["label"]): float(e["confidence"])
+            for e in listed
+            if isinstance(e, dict) and "label" in e and "confidence" in e
+        }
+    scores: dict[str, float] = {}
+    top = row.get("top")
+    if isinstance(top, str):
+        for part in top.split(";"):
+            label, sep, score = part.rpartition(":")
+            if sep:
+                try:
+                    scores[label] = float(score)
+                except ValueError:
+                    continue
+    return scores
+
+
 def predictions_to_annotations(
     rows: Iterable[Mapping[str, Any]],
     *,
@@ -957,6 +997,12 @@ def predictions_to_annotations(
     (``filepath``/``file_name``/``source_file``) is preserved in
     ``custom_fields['source_file']`` when present.
 
+    A multi-label model's prediction (labels joined with ``;``) gives one annotation
+    per label, each with its own score when the row carries the ranked labels (JSON
+    ``labels``, or the CSV ``top`` cell); otherwise only the first (best) label gets
+    the row's confidence. An empty prediction (no label above the threshold) gives
+    none.
+
     Args:
         rows: Iterable of prediction rows (mappings); pass a DataFrame via
             ``df.to_dict("records")``.
@@ -970,28 +1016,29 @@ def predictions_to_annotations(
     excluded = {str(x) for x in (exclude_labels or ())}
     annotations: list[Annotation] = []
     for row in rows:
-        raw_label = str(row.get("label", row.get("prediction", "")) or "")
-        # A multi-label model joins the labels it detected with ";" and leaves
-        # the field empty when it detected none: one annotation per label.
-        labels = [part for part in (p.strip() for p in raw_label.split(";")) if part]
+        labels = _prediction_labels(row.get("label", row.get("prediction")))
         labels = [label for label in labels if label not in excluded]
         if not labels:
             continue
 
         raw_conf = row.get("confidence")
-        confidence = float(raw_conf) if raw_conf not in (None, "", "nan") else None
-        if confidence is not None and confidence < min_confidence:
-            continue
+        confidence = None if _is_blank(raw_conf) else float(raw_conf)
+        # A multi-label row's confidence is its top label's score; each further label
+        # takes its own score from the ranked labels when the row has them.
+        scores = _label_scores(row) if len(labels) > 1 else {}
 
         start = row.get("start_time", row.get("start"))
         end = row.get("end_time", row.get("stop", row.get("end")))
         source = row.get("filepath") or row.get("file_name") or row.get("source_file")
-        for label in labels:
+        for i, label in enumerate(labels):
+            score = scores.get(label, confidence if i == 0 else None)
+            if score is not None and score < min_confidence:
+                continue
             annotation = Annotation(
                 start_time=float(start) if start is not None else 0.0,
                 end_time=float(end) if end is not None else 0.0,
                 label=label,
-                confidence=confidence,
+                confidence=score,
             )
             if source:
                 annotation.custom_fields["source_file"] = str(source)

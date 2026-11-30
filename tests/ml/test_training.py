@@ -518,6 +518,14 @@ class TestMultiLabel:
         ints = Dataset.from_dict({"audio": ["a", "b"], "tags": [[10, 2], [1]]})
         assert _multi_label_ids(ints, "tags")[0] == ["1", "2", "10"]  # numbers sort as numbers
 
+    def test_a_class_name_with_a_semicolon_is_refused(self) -> None:
+        from bioamla.ml.training import _multi_label_ids
+        from datasets import Dataset
+
+        ds = Dataset.from_dict({"audio": ["a", "b"], "tags": [["wren;song"], ["jay"]]})
+        with pytest.raises(TrainingError, match="'wren;song'.*contains ';'"):
+            _multi_label_ids(ds, "tags")
+
 
 class TestMultiLabelCsv:
     def test_a_labels_column_is_read_as_lists(self, tmp_path) -> None:

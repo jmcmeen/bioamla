@@ -13,8 +13,11 @@ All notable changes to this project are documented here. The format is based on
   `--threshold` (`threshold=`, default 0.5), best first. The prediction is those labels joined
   with `;`, empty when none reaches it, so CSV columns are unchanged; JSON adds `labels` with
   each score, and `margin` is null. Turning such predictions into annotations gives one
-  annotation per label and skips empty ones; `models ast evaluate` refuses a multi-label model
-  for now. Single-label models predict as before (#427).
+  annotation per label (each with its own score when the ranked labels are there) and skips
+  empty ones. `models ast evaluate`, `ast_predict()`, `ast_predict_batch()` and
+  `wav_ast_inference()`, which take the single best class, refuse a multi-label model, and
+  multi-label training refuses a class name containing `;`. Single-label models predict as
+  before (#427).
 - `catalogs hf pull-dataset` pulls a multi-label dataset instead of refusing its list-valued
   label column: the clips go into one folder (a clip can have several labels or none) and
   `metadata.csv` gets a `labels` column with each clip's labels joined with `;`, empty for a
