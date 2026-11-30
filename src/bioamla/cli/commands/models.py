@@ -185,6 +185,12 @@ def ast_predict(
     "--label-column", "category_label_column", default="category", help="Column name for labels"
 )
 @click.option(
+    "--audio-column",
+    default=None,
+    help="Column holding the audio, for a HuggingFace dataset or Parquet files "
+    "(default: the column with an Audio feature)",
+)
+@click.option(
     "--report-to",
     default="tensorboard",
     help="Where to report metrics: tensorboard (default, bundled), mlflow, none, ... "
@@ -344,6 +350,7 @@ def ast_train(
     split: str,
     eval_split: str | None,
     category_label_column: str,
+    audio_column: str | None,
     report_to: str,
     learning_rate: float,
     push_to_hub: bool,

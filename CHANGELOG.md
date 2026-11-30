@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- `models ast train` (and `train_ast()`) trains on a Hugging Face dataset or Parquet files whose
+  audio column isn't called `audio`. It failed with a raw traceback (`Original column name audio
+  not in the dataset`) on `recording`, `path`, `wav` and `file_name` columns, as in
+  `mteb/birdclef25-mini`, the BEANS sets and WebDataset repos. The column with an `Audio`
+  feature is used, as `catalogs hf pull-dataset` already did, or the one named with the new
+  `--audio-column` (`audio_column=`) (#414).
+
 ## [0.5.11] - 2026-11-30
 
 ### Fixed
