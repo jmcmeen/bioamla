@@ -349,6 +349,26 @@ class TestPushDatasetCliCoordinates:
         assert "per-file locations" not in res.output.lower()
 
 
+def test_an_edited_card_is_not_rebuilt_in_a_redacted_upload(tmp_path) -> None:
+    from bioamla.datasets import unredacted_location_files
+
+    _write_csv(tmp_path / "metadata.csv")
+    card = Path(write_dataset_card(str(tmp_path)))
+    assert "README.md" not in unredacted_location_files(tmp_path)  # bioamla's: rebuilt
+    card.write_text(card.read_text() + "\nSite at 35.1234, -82.5678\n")
+    assert "README.md" in unredacted_location_files(tmp_path)  # edited: hand-written now
+
+
+def test_a_card_bioamla_trims_for_an_upload_stays_unedited(tmp_path) -> None:
+    from bioamla.datasets import card_was_edited, rehash_card
+    from bioamla.datasets.redact import _SITES_LINE
+
+    _write_csv(tmp_path / "metadata.csv")
+    text = Path(write_dataset_card(str(tmp_path))).read_text()
+    trimmed = rehash_card(text.replace("_Generated", f"{_SITES_LINE} 2\n\n_Generated"))
+    assert not card_was_edited(trimmed)
+
+
 class TestUnredactedLocationFiles:
     """A redacted push vouches only for what it redacts or knows carries no location."""
 

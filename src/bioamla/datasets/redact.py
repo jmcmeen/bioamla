@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from bioamla.datasets.manifest import CARD_MARKER as _CARD_MARKER
-from bioamla.datasets.manifest import is_generated_card
+from bioamla.datasets.manifest import card_was_edited, is_generated_card, rehash_card
 from bioamla.exceptions import DatasetError, InvalidInputError
 
 COORDINATE_MODES = ("keep", "round", "strip")
@@ -255,7 +255,7 @@ def redacted_dataset_files(
     readme = base / "README.md"
     if readme.exists():
         text = readme.read_text(encoding="utf-8", errors="replace")
-        if _CARD_MARKER in text:
+        if _CARD_MARKER in text and not card_was_edited(text):
             if manifest is not None:
                 card = build_dataset_card(
                     manifest,
@@ -263,10 +263,12 @@ def redacted_dataset_files(
                     license=card_license(text),
                 )
             else:
-                card = "".join(
-                    line
-                    for line in text.splitlines(keepends=True)
-                    if not line.startswith(_SITES_LINE)
+                card = rehash_card(
+                    "".join(
+                        line
+                        for line in text.splitlines(keepends=True)
+                        if not line.startswith(_SITES_LINE)
+                    )
                 )
             out["README.md"] = card.encode("utf-8")
 
