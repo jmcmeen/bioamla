@@ -509,16 +509,33 @@ def _extract_audio(cell: Any) -> tuple[Any, int, str | None]:
     raise InvalidInputError(f"Unrecognized audio cell type: {type(cell).__name__}")
 
 
-def _check_single_label(feature: Any, label_col: str) -> None:
-    """Refuse a label column that doesn't hold one label per row (e.g. a list)."""
+def _check_single_label(feature: Any, label_col: str, doing: str = "pulling") -> None:
+    """Refuse a label column that doesn't hold one label per row (e.g. a list).
+
+    ``doing`` names what needs the single label (``"pulling"``, ``"training"``) in the
+    message.
+    """
     hf_datasets = import_extra("datasets", "ml")
     if not isinstance(feature, (hf_datasets.ClassLabel, hf_datasets.Value)):
         kind = type(feature).__name__
         raise InvalidInputError(
             f"Label column {label_col!r} holds a {kind} per row, not one label "
-            "(a multi-label dataset?); pulling needs one label per row, and multi-label "
+            f"(a multi-label dataset?); {doing} needs one label per row, and multi-label "
             "datasets aren't supported yet. Pick another column with label_column"
         )
+
+
+def _check_label_column_early(repo_id: str, config: str | None, label_column: str) -> None:
+    """Refuse a list-valued ``label_column`` from the dataset's declared features, before
+    any audio is downloaded. Datasets that declare no features are checked after loading.
+    """
+    load_dataset_builder = import_extra("datasets", "ml").load_dataset_builder
+    try:
+        features = load_dataset_builder(repo_id, config).info.features
+    except Exception:  # noqa: BLE001 - no metadata here (scripts, subset folders): check later
+        return
+    if features is not None and label_column in features:
+        _check_single_label(features[label_column], label_column)
 
 
 def _is_missing_label(value: Any, feature: Any) -> bool:
@@ -663,6 +680,8 @@ def pull_dataset(
     hf_datasets = import_extra("datasets", "ml")
     Audio, Dataset = hf_datasets.Audio, hf_datasets.Dataset
 
+    if label_column is not None:
+        _check_label_column_early(repo_id, config, label_column)
     try:
         loaded = load_hub_dataset(repo_id, config, split=split)
     except Exception as e:
@@ -739,6 +758,12 @@ def pull_dataset(
         )
 
     label_map = create_label_map([r["label"] for r in rows if r["label"]])
+    if len(label_map) == 1:
+        logger.warning(
+            f"Every clip pulled from {repo_id!r} has the label {next(iter(label_map))!r}; a "
+            "classifier needs at least two. A sliced split (train[:N]) takes the first N rows "
+            "in the dataset's order, which may be sorted by label."
+        )
     for row in rows:
         row["target"] = label_map.get(row["label"], "")
 

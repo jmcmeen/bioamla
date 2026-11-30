@@ -6,6 +6,18 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- `models ast train` refuses a list-valued (multi-label) label column with the same one-line
+  message as `catalogs hf pull-dataset`; it failed with `TypeError: unhashable type: 'list'`.
+  `pull-dataset` now checks the label column against the dataset's declared features before
+  downloading any audio: refusing FSD50K's `labels` took 3.7 minutes of download, now a few
+  seconds (#416).
+- `models ast train` refuses data with fewer than two classes, naming the one it found. A
+  one-class slice (`train[:5000]` of a dataset sorted by species) trained and reported 100%
+  accuracy. `pull-dataset` warns when every clip has the same label, and that a sliced split
+  takes the first rows in the dataset's order (#417).
+
 ## [0.5.12] - 2026-11-30
 
 ### Fixed

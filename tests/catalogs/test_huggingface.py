@@ -233,6 +233,35 @@ class TestPullDatasetLabels:
             self._pull(ds, tmp_path, monkeypatch)
         assert not list((tmp_path / "out").rglob("*.wav"))
 
+    def test_a_list_label_column_is_refused_before_downloading(self, tmp_path, monkeypatch) -> None:
+        from types import SimpleNamespace
+
+        import datasets as hfds
+        from datasets import ClassLabel, Features, List
+
+        feats = Features({"labels": List(ClassLabel(names=["a", "b"]))})
+        monkeypatch.setattr(
+            hfds,
+            "load_dataset_builder",
+            lambda *a, **k: SimpleNamespace(info=SimpleNamespace(features=feats)),
+        )
+
+        def no_download(*a, **k):
+            raise AssertionError("downloaded before refusing")
+
+        monkeypatch.setattr(hfds, "load_dataset", no_download)
+        with pytest.raises(InvalidInputError, match="multi-label"):
+            hf.pull_dataset("user/ds", str(tmp_path / "out"), label_column="labels")
+
+    def test_a_pull_with_one_label_warns(self, tmp_path, monkeypatch, caplog) -> None:
+        from datasets import Value
+
+        ds = _unlabeled_dataset(["wren", "wren"], Value("string"))
+        with caplog.at_level("WARNING"):
+            result = self._pull(ds, tmp_path, monkeypatch)
+        assert result.labels == ["wren"]
+        assert "needs at least two" in caplog.text
+
     def test_a_fully_labeled_pull_reports_no_skips(self, tmp_path, monkeypatch) -> None:
         from datasets import Value
 

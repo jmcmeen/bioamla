@@ -237,7 +237,8 @@ def _label_ids(dataset, label_column: str) -> tuple[list[str], dict[Any, int]]:
         its index in ``class_names``.
 
     Raises:
-        TrainingError: If the column is missing, or a row has no label.
+        TrainingError: If the column is missing or holds a list per row, a row has no
+            label, or fewer than two classes occur.
     """
     from datasets import ClassLabel, Dataset
 
@@ -250,6 +251,14 @@ def _label_ids(dataset, label_column: str) -> tuple[list[str], dict[Any, int]]:
             f"Its columns: {splits[0].column_names}"
         )
 
+    from bioamla.catalogs.huggingface import _check_single_label
+    from bioamla.exceptions import InvalidInputError
+
+    for split in splits:
+        try:
+            _check_single_label(split.features[label_column], label_column, "training")
+        except InvalidInputError as e:
+            raise TrainingError(str(e)) from e
     values = [value for split in splits for value in split[label_column]]
     unlabeled = sum(value is None for value in values)
     if unlabeled:
@@ -268,9 +277,23 @@ def _label_ids(dataset, label_column: str) -> tuple[list[str], dict[Any, int]]:
                 f"(an id outside its {len(feature.names)} classes); "
                 "training needs one label per row"
             )
+        _check_two_classes({feature.names[v] for v in values}, label_column)
         return list(feature.names), {idx: idx for idx in range(len(feature.names))}
     distinct = sorted(set(values))
+    _check_two_classes({str(v) for v in distinct}, label_column)
     return [str(value) for value in distinct], {value: idx for idx, value in enumerate(distinct)}
+
+
+def _check_two_classes(present: set[str], label_column: str) -> None:
+    """Refuse data with fewer than two classes: a classifier trained on one learns
+    nothing, and its perfect accuracy would hide that."""
+    if len(present) < 2:
+        found = f"only {next(iter(present))!r}" if present else "none"
+        raise TrainingError(
+            f"The label column {label_column!r} holds {found}; training a classifier needs "
+            "at least two classes. A sliced split (train[:N]) takes the first N rows, which "
+            "may all be one class."
+        )
 
 
 def _split_off_eval(dataset, num_labels: int, test_size: float = 0.2):
