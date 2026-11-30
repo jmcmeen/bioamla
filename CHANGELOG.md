@@ -14,7 +14,9 @@ All notable changes to this project are documented here. The format is based on
   file. The model's input is unchanged. On BirdSet HSN (5,460 Xeno-canto recordings, 6.2 GB)
   the steps before training went from 12 min to 2 min on a cold cache. With time-stretch
   augmentation the window grows by the largest stretch rate. A file is now dropped as corrupt
-  only when that window can't be decoded.
+  only when that window can't be decoded. Augmentations that scale to their input (Gaussian
+  noise SNR, clipping percentile, gain transition) now act on that window instead of the whole
+  recording, so on long recordings they match what the model hears.
 - Training adds its label ids as a new column instead of rewriting the dataset, which wrote
   every row again, audio included, into the `datasets` cache (6.2 GB for BirdSet HSN) (#385).
 

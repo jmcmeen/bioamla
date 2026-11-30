@@ -995,6 +995,40 @@ class TestTrainAst:
         extractor = trainer_cls.call_args.kwargs["processing_class"]
         assert extractor.do_normalize and extractor.model_input_names == ["input_values"]
 
+    @pytest.mark.parametrize("stretch", [False, True])
+    def test_training_decodes_only_the_window(self, tmp_path, stretch) -> None:
+        pytest.importorskip("audiomentations")
+        import bioamla.ml.training as training
+        from bioamla.datasets.augmentation import WaveformAugmentationConfig
+
+        seen = []
+        real = training.decode_example_audio
+
+        def recording(audio, sampling_rate, max_seconds=None):
+            seen.append(max_seconds)
+            return real(audio, sampling_rate, max_seconds)
+
+        aug = (
+            WaveformAugmentationConfig(time_stretch=True, time_stretch_max=1.5) if stretch else None
+        )
+        fake_trainer = MagicMock()
+        fake_trainer.state = SimpleNamespace(log_history=[{"eval_accuracy": 0.5}])
+        fake_trainer.accelerator = None
+        trainer_cls = MagicMock(return_value=fake_trainer)
+        with (
+            self._mocks(fake_trainer, tmp_path, trainer_cls=trainer_cls),
+            patch.object(training, "decode_example_audio", recording),
+        ):
+            training.train_ast(train_dataset="owner/ds", training_dir=str(tmp_path),
+                               dataloader_num_workers=1, augmentation=aug)  # fmt: skip
+            window = training.model_input_seconds(SimpleNamespace(max_length=1024,
+                                                                  sampling_rate=16000))  # fmt: skip
+            train = trainer_cls.call_args.kwargs["train_dataset"]
+            train[0]  # one training example through the transform
+        assert seen and None not in seen  # every decode is windowed
+        assert max(seen) == pytest.approx(window * (1.5 if stretch else 1.0))
+        assert min(seen) == pytest.approx(window)  # statistics and evaluation: no stretch
+
     def test_training_never_forks_this_torch_live_process(self, tmp_path, monkeypatch) -> None:
         """datasets forks its workers and torch's thread pool deadlocks in a forked child
         (#318, #326): no datasets map or filter takes a ``num_proc``, whatever the
@@ -1232,6 +1266,17 @@ class TestDecodeExampleAudio:
         assert whole.shape == window.shape == (1, fe.max_length, fe.num_mel_bins)
         np.testing.assert_allclose(window.numpy(), whole.numpy(), atol=1e-4)
         assert 10.2 < model_input_seconds(fe) < 12
+
+    def test_the_window_covers_the_extractor_without_torchaudio(self) -> None:
+        """The numpy fallback frames in samples, so a low rate needs more seconds."""
+        from types import SimpleNamespace
+
+        from bioamla.ml.training import model_input_seconds
+
+        low = SimpleNamespace(max_length=1024, sampling_rate=8000)
+        assert model_input_seconds(low) > (1023 * 160 + 400) / 8000
+        long = SimpleNamespace(max_length=2048, sampling_rate=16000)
+        assert model_input_seconds(long) > 2047 * 0.010 + 0.025
 
     def test_training_never_loads_torchcodec(self, tmp_path) -> None:
         """A run over local files never imports torchcodec (it fails with FFmpeg 9)."""

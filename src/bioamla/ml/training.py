@@ -146,10 +146,13 @@ class BatchPreprocessor:
         return {name: inputs.get(name), "labels": list(batch["labels"])}
 
 
-# The AST feature extractor frames audio like Kaldi's fbank: 25 ms frames every 10 ms,
-# each depending only on its own samples, and keeps the first ``max_length`` frames.
+# The AST feature extractor frames audio like Kaldi's fbank: 25 ms frames every 10 ms
+# with torchaudio, or 400-sample frames every 160 samples at its sampling rate without
+# it. Each frame depends only on its own samples, and the first ``max_length`` are kept.
 _FBANK_FRAME_SECONDS = 0.025
 _FBANK_HOP_SECONDS = 0.010
+_FALLBACK_FRAME_SAMPLES = 400
+_FALLBACK_HOP_SAMPLES = 160
 # Extra audio past the last frame, so a resampler's edge effects stay out of it.
 _WINDOW_MARGIN_SECONDS = 1.0
 
@@ -161,7 +164,10 @@ def model_input_seconds(feature_extractor: Any) -> float:
     10.24 s), so decoding past this window changes nothing the model sees.
     """
     frames = feature_extractor.max_length
-    return (frames - 1) * _FBANK_HOP_SECONDS + _FBANK_FRAME_SECONDS + _WINDOW_MARGIN_SECONDS
+    kaldi = (frames - 1) * _FBANK_HOP_SECONDS + _FBANK_FRAME_SECONDS
+    samples = (frames - 1) * _FALLBACK_HOP_SAMPLES + _FALLBACK_FRAME_SAMPLES
+    fallback = samples / feature_extractor.sampling_rate
+    return max(kaldi, fallback) + _WINDOW_MARGIN_SECONDS
 
 
 def _dataframe_to_ast_dataset(df, label_column):
