@@ -286,7 +286,8 @@ def _login_hint(error: click.ClickException) -> None:
     default="refuse",
     show_default=True,
     help="With --coordinates round/strip, files it can't vouch for (not redacted, nor known "
-    "to carry no location): refuse the push, skip them, or publish them",
+    "to carry no location): refuse the push, skip them (leaving them out, and deleting any "
+    "copy an earlier push left in the repository), or publish them",
 )
 @click.option(
     "--license",
@@ -328,6 +329,8 @@ def hf_push_dataset(
     generated card, LICENSE, ATTRIBUTIONS.md), go up as they are. Any other file (a
     hand-written README, JSON, text, GeoJSON, Parquet, images, ...) stops the push
     unless ``--unredacted skip`` leaves it out or ``--unredacted publish`` uploads it.
+    With ``skip``, a copy of a left-out file that an earlier push put in the repository
+    is deleted from it, so no unredacted copy stays published.
 
     ``--dry-run`` reports all of this without writing the card or pushing: the files
     whose upload would be redacted, those it can't vouch for and what happens to them,
