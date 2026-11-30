@@ -13,15 +13,21 @@ closely enough that callers can treat the two interchangeably.
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
 import librosa
 import numpy as np
 
 from bioamla._extras import import_extra
+from bioamla.exceptions import InvalidInputError
 
 logger = logging.getLogger(__name__)
 
-Backend = str  # "librosa" | "torch"
+Backend = Literal["librosa", "torch"]
+"""A resolved compute backend."""
+BackendChoice = Literal["auto", "librosa", "torch"]
+"""What a caller may ask for: a backend, or ``"auto"`` to pick one."""
+BACKEND_CHOICES: tuple[str, ...] = ("auto", "librosa", "torch")
 
 
 def _torch_gpu_available() -> bool:
@@ -36,7 +42,19 @@ def _torch_gpu_available() -> bool:
         return False
 
 
-def select_backend(prefer: str = "auto") -> Backend:
+def check_backend(prefer: str) -> None:
+    """Refuse a backend name that isn't one of :data:`BACKEND_CHOICES`.
+
+    Raises:
+        InvalidInputError: For any other name.
+    """
+    if prefer not in BACKEND_CHOICES:
+        raise InvalidInputError(
+            f"Unknown spectrogram backend {prefer!r}; choose one of {', '.join(BACKEND_CHOICES)}"
+        )
+
+
+def select_backend(prefer: BackendChoice = "auto") -> Backend:
     """Resolve the spectrogram backend.
 
     Args:
@@ -46,7 +64,10 @@ def select_backend(prefer: str = "auto") -> Backend:
     Returns:
         ``"librosa"`` or ``"torch"``.
 
+    Raises:
+        InvalidInputError: For any other name (checked before torch is imported).
     """
+    check_backend(prefer)
     if prefer == "librosa":
         return "librosa"
     if prefer == "torch":

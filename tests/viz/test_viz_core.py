@@ -147,6 +147,42 @@ class TestComputeFunctions:
         assert mel.shape[0] == 16
 
 
+class TestBackendNames:
+    @pytest.mark.parametrize("name", ["scipy", "Librosa", "", "cuda"])
+    def test_unknown_backend_raises(
+        self, sample_audio_data: AudioData, test_audio_path: str, tmp_path, name: str
+    ) -> None:
+        samples, sr = sample_audio_data.samples, sample_audio_data.sample_rate
+        with pytest.raises(InvalidInputError, match="auto, librosa, torch"):
+            compute_stft(samples, sr, backend=name)
+        with pytest.raises(InvalidInputError, match="auto, librosa, torch"):
+            compute_mel_spectrogram(samples, sr, backend=name)
+        with pytest.raises(InvalidInputError, match="auto, librosa, torch"):
+            generate_spectrogram(test_audio_path, str(tmp_path / "out.png"), backend=name)
+        assert not (tmp_path / "out.png").exists()
+
+    def test_unknown_backend_does_not_import_torch(self) -> None:
+        import subprocess
+        import sys
+
+        code = (
+            "import sys, numpy as np\n"
+            "from bioamla.exceptions import InvalidInputError\n"
+            "from bioamla.viz.core import compute_stft\n"
+            "try:\n"
+            "    compute_stft(np.zeros(4096), 48000, backend='scipy')\n"
+            "except InvalidInputError:\n"
+            "    pass\n"
+            "else:\n"
+            "    raise SystemExit('no error')\n"
+            "print('torch' in sys.modules)\n"
+        )
+        out = subprocess.run(
+            [sys.executable, "-c", code], capture_output=True, text=True, check=True
+        )
+        assert out.stdout.strip() == "False"
+
+
 class TestSpectrogramToDb:
     def test_max_ref(self) -> None:
         spec = np.abs(np.random.randn(10, 10)) + 0.1

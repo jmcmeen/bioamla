@@ -40,6 +40,7 @@ import numpy as np
 from bioamla.audio.data import ToDictMixin
 from bioamla.exceptions import InvalidInputError, NotFoundError
 from bioamla.protocols import OnProgress
+from bioamla.viz._backend import BackendChoice, check_backend
 from bioamla.viz._video_common import (
     MARGIN,
     check_frame_args,
@@ -113,7 +114,7 @@ def generate_spectrogram_video(
     waveform: bool = True,
     show_axes: bool = True,
     include_audio: bool = True,
-    backend: str = "auto",
+    backend: BackendChoice = "auto",
     on_progress: OnProgress | None = None,
 ) -> SpectrogramVideoResult:
     """
@@ -174,6 +175,7 @@ def generate_spectrogram_video(
     if not audio_path.is_file():
         raise NotFoundError(f"Audio file not found: {audio_path}")
     _validate(viz_type, motion, window_seconds, playhead, db_range)
+    check_backend(backend)
     check_frame_args(width, height, fps, start, end)
     ffmpeg = require_ffmpeg()
     audio, sample_rate, end = load_clip(audio_path, start, end, sample_rate)
@@ -280,7 +282,7 @@ class _FrameRenderer:
         playhead: float,
         waveform: bool,
         show_axes: bool,
-        backend: str,
+        backend: BackendChoice,
     ) -> None:
         self.sample_rate = sample_rate
         self.duration = len(audio) / sample_rate
@@ -343,7 +345,7 @@ class _FrameRenderer:
         fmin: float,
         fmax: float,
         db_range: float,
-        backend: str,
+        backend: BackendChoice,
     ) -> None:
         """Compute the spectrogram once, as 0..255 indices into the colormap."""
         if viz_type == "mel":

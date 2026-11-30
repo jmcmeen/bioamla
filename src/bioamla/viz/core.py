@@ -44,7 +44,13 @@ from bioamla.common.constants import (
     PICTURE_N_MFCC,
 )
 from bioamla.exceptions import AudioLoadError, InvalidInputError, NotFoundError, ProcessingError
-from bioamla.viz._backend import Backend, mel_power, select_backend, stft_magnitude
+from bioamla.viz._backend import (
+    Backend,
+    BackendChoice,
+    mel_power,
+    select_backend,
+    stft_magnitude,
+)
 
 VisualizationType = Literal["stft", "mel", "mfcc", "waveform"]
 WindowType = Literal["hann", "hamming", "blackman", "bartlett", "rectangular", "kaiser"]
@@ -138,7 +144,7 @@ def generate_spectrogram(
     dpi: int = PICTURE_DPI,
     format: str | None = None,
     show_colorbar: bool = True,
-    backend: str = "auto",
+    backend: BackendChoice = "auto",
     boxes: Sequence[SpectrogramBox | tuple] | None = None,
 ) -> str:
     """
@@ -662,7 +668,7 @@ def compute_stft(
     n_fft: int = 2048,
     hop_length: int = 512,
     window: WindowType = "hann",
-    backend: str = "auto",
+    backend: BackendChoice = "auto",
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """
     Compute the Short-Time Fourier Transform of an audio signal.
@@ -697,7 +703,7 @@ def compute_mel_spectrogram(
     window: WindowType = "hann",
     fmin: float = 0.0,
     fmax: float | None = None,
-    backend: str = "auto",
+    backend: BackendChoice = "auto",
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Compute a mel spectrogram from an audio signal.
