@@ -1480,6 +1480,32 @@ class TestTrainAst:
 
             assert TrainingArguments.call_args.kwargs["remove_unused_columns"] is False
 
+    def test_a_file_shorter_than_one_frame_is_filtered_out(self, tmp_path, caplog) -> None:
+        import numpy as np
+        import soundfile as sf
+
+        import bioamla.ml.training as training
+        from datasets import Dataset, DatasetDict
+
+        whole = _real_dataset_dict(tmp_path)
+        sf.write(tmp_path / "blip.wav", np.zeros(200, dtype=np.float32), 16000)  # 12.5 ms
+        train = Dataset.from_dict(
+            {"audio": [*whole["train"]["audio"], str(tmp_path / "blip.wav")],
+             "category": [*whole["train"]["category"], "x"]}
+        )  # fmt: skip
+        fake_trainer = MagicMock()
+        fake_trainer.state = SimpleNamespace(log_history=[{"eval_accuracy": 0.5}])
+        fake_trainer.accelerator = None
+        with (
+            self._mocks(fake_trainer, tmp_path),
+            patch.object(training, "_load_train_dataset",
+                         return_value=(DatasetDict(train=train, test=whole["test"]), "category")),
+            caplog.at_level("INFO", logger="bioamla.ml.training"),
+        ):  # fmt: skip
+            training.train_ast(train_dataset="ds", training_dir=str(tmp_path),
+                               dataloader_num_workers=1)  # fmt: skip
+        assert "Removed 1 corrupted files from train split" in caplog.text
+
     def test_training_never_forks_this_torch_live_process(self, tmp_path, monkeypatch) -> None:
         """datasets forks its workers and torch's thread pool deadlocks in a forked child
         (#318, #326): no datasets map or filter takes a ``num_proc``, whatever the

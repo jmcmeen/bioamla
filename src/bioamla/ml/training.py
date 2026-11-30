@@ -1374,18 +1374,19 @@ def train_ast(
 
     def is_valid_audio(example):
         try:
-            # Is the part training reads decodable? (No resampling needed to tell.)
+            # Is the part training reads decodable, and long enough for one analysis frame?
             span = window * max(1.0, stretch)
             events = example[event_column] if event_column else None
-            decode_example_audio(
-                example["input_values"], None, span, event_window_start(events, heard)
+            wave = decode_example_audio(
+                example["input_values"], rate, span, event_window_start(events, heard)
             )
-            return True
+            return len(wave) >= _FALLBACK_FRAME_SAMPLES * rate // 16000
         except DependencyError:
             raise  # e.g. no ffmpeg for MP3: say so instead of dropping every file
         except Exception:  # noqa: BLE001 - any unreadable file is filtered out
             return False
 
+    rate = feature_extractor.sampling_rate
     _check_stop("filtering corrupted audio")
     logger.info("Filtering out corrupted audio files...")
     # Checked on threads, not a datasets pool: that forks this torch-live process,
