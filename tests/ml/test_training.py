@@ -667,6 +667,33 @@ class TestLoadTrainDatasetRouting:
         with pytest.raises(TrainingError, match="differs between the splits"):
             _with_eval_split(train, str(tmp_path), "train", "test", "label")
 
+    def test_eval_split_labels_of_the_same_kind_are_matched(self, tmp_path) -> None:
+        """string vs large_string (shards written by different tools) is the same label."""
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        from bioamla.ml.training import _load_train_dataset, _with_eval_split
+
+        _write_parquet(tmp_path / "train-00000-of-00001.parquet", ["frog", "bird"])
+        audio = pa.array([{"bytes": b"0", "path": "0.wav"}])
+        table = pa.table({"audio": audio, "label": pa.array(["frog"], type=pa.large_string())})
+        pq.write_table(table, tmp_path / "test-00000-of-00001.parquet")
+        train, _ = _load_train_dataset(str(tmp_path), "train", "label")
+        both = _with_eval_split(train, str(tmp_path), "train", "test", "label")
+        assert both["test"].features["label"] == both["train"].features["label"]
+        assert both["test"]["label"] == ["frog"]
+
+    def test_label_kinds(self) -> None:
+        from bioamla.ml.training import _same_label_kind
+        from datasets import ClassLabel, Value
+
+        assert _same_label_kind(Value("string"), Value("large_string"))
+        assert _same_label_kind(Value("int64"), Value("int32"))
+        assert not _same_label_kind(Value("int64"), Value("string"))
+        assert not _same_label_kind(ClassLabel(names=["a"]), Value("int64"))
+        assert not _same_label_kind(ClassLabel(names=["a"]), ClassLabel(names=["b"]))
+        assert _same_label_kind(ClassLabel(names=["a", "b"]), ClassLabel(names=["a", "b"]))
+
     def test_eval_split_errors(self, tmp_path) -> None:
         from bioamla.ml.training import _load_train_dataset, _with_eval_split
         from datasets import Dataset, DatasetDict

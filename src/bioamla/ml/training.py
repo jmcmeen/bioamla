@@ -424,10 +424,15 @@ def _with_eval_split(dataset, train_dataset: str, split: str, eval_split: str, l
         )
     trained, evaluated = dataset.features[label_column], evaluation.features[label_column]
     if trained != evaluated:
-        raise TrainingError(
-            f"The label column {label_column!r} differs between the splits {split!r} "
-            f"({trained}) and {eval_split!r} ({evaluated}), so their labels can't be matched"
-        )
+        if not _same_label_kind(trained, evaluated):
+            raise TrainingError(
+                f"The label column {label_column!r} differs between the splits {split!r} "
+                f"({trained}) and {eval_split!r} ({evaluated}), so their labels can't be "
+                "matched"
+            )
+        # The same kind stored differently (string and large_string, int64 and int32,
+        # as shards written by different tools are): match the training split's type.
+        evaluation = evaluation.cast_column(label_column, trained)
     if not isinstance(trained, ClassLabel):
         unseen = sorted(
             {str(v) for v in evaluation[label_column]} - {str(v) for v in dataset[label_column]}
@@ -439,6 +444,26 @@ def _with_eval_split(dataset, train_dataset: str, split: str, eval_split: str, l
                 + (" ..." if len(unseen) > 5 else "")
             )
     return DatasetDict(train=dataset, test=evaluation)
+
+
+def _same_label_kind(a: Any, b: Any) -> bool:
+    """Whether two label features hold the same kind of label: both strings, both
+    integers, or ClassLabels with the same names."""
+    from datasets import ClassLabel, Value
+
+    if isinstance(a, ClassLabel) or isinstance(b, ClassLabel):
+        return isinstance(a, ClassLabel) and isinstance(b, ClassLabel) and a.names == b.names
+    if not (isinstance(a, Value) and isinstance(b, Value)):
+        return False
+
+    def kind(dtype: str) -> str:
+        if dtype in ("string", "large_string"):
+            return "text"
+        if dtype.startswith(("int", "uint")):
+            return "integer"
+        return dtype
+
+    return kind(a.dtype) == kind(b.dtype)
 
 
 def _check_eval_split(train_dataset: str, split: str, eval_split: str) -> None:
