@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+## [0.5.12] - 2026-11-30
+
 ### Fixed
 
 - `models ast train` (and `train_ast()`) trains on a Hugging Face dataset or Parquet files whose
@@ -1501,7 +1503,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.11...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.12...HEAD
+[0.5.12]: https://github.com/jmcmeen/bioamla/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/jmcmeen/bioamla/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/jmcmeen/bioamla/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/jmcmeen/bioamla/compare/v0.5.8...v0.5.9
