@@ -134,6 +134,12 @@ include = [
   "src/bioamla/**/*.py",
 ]
 
+[tool.uv]
+# numpy-minmax (pulled in by audiomentations) 0.5.0 has no Python 3.14 wheel. Its source
+# build passes -mavx512f, so on 3.14 it crashes with "Illegal instruction" on CPUs without
+# AVX-512, such as some CI runners. 0.6.0 ships prebuilt 3.14 wheels.
+constraint-dependencies = ["numpy-minmax>=0.6.0"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]

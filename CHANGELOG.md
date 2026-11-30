@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format is based on
 
 ## [Unreleased]
 
+### Fixed
+
+- The Python 3.14 CI job no longer dies at random with `Illegal instruction`. The lockfile had
+  `numpy-minmax` 0.5.0 (an `audiomentations` dependency), which has no 3.14 wheel; its source
+  build targets AVX-512, so it crashed on runners whose CPUs lack it. The lock now has 0.6.0,
+  which ships 3.14 wheels, and a uv constraint keeps it there. `numpy-rms` moves to 0.7.0 for
+  the same reason, so 3.14 builds nothing from source (#394).
+
 ## [0.5.4] - 2026-11-29
 
 ### Added
