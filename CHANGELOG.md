@@ -15,6 +15,17 @@ All notable changes to this project are documented here. The format is based on
   statistics and the unreadable-file check use the first event, and rows with no events use the
   start. Rows aren't duplicated, so the dataset isn't copied once per event (#408).
 
+## [0.5.18] - 2026-11-30
+
+### Added
+
+- A Hugging Face dataset subset that's a folder of audio files, not Parquet, can be picked:
+  `catalogs hf pull-dataset AnuraSet/AnuraSet_v2.0.0_raw out --config INCT4` failed with
+  `BuilderConfig 'INCT4' not found`, since that repository keeps one folder of WAV recordings
+  per site and declares no configs. Such a folder is loaded with `datasets`' audiofolder builder,
+  downloading only that folder; labels come from its subfolders' names, if it has any. The same
+  works for `models ast train --train-dataset repo:folder` (#415).
+
 ## [0.5.17] - 2026-11-30
 
 ### Fixed
@@ -1564,7 +1575,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.17...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.18...HEAD
+[0.5.18]: https://github.com/jmcmeen/bioamla/compare/v0.5.17...v0.5.18
 [0.5.17]: https://github.com/jmcmeen/bioamla/compare/v0.5.16...v0.5.17
 [0.5.16]: https://github.com/jmcmeen/bioamla/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/jmcmeen/bioamla/compare/v0.5.14...v0.5.15
