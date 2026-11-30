@@ -48,3 +48,13 @@ def test_merge_refuses_a_multi_label_output_folder(tmp_path) -> None:
     (single / "metadata.csv").write_text("file_name,label,split\nb.wav,wren,train\n")
     with pytest.raises(DatasetError, match="multi-label dataset.*merge"):
         merge_datasets([str(single)], str(_folder(tmp_path / "out")))
+
+
+def test_an_unreadable_metadata_csv_is_a_merge_error(tmp_path) -> None:
+    from bioamla.datasets import merge_datasets
+    from bioamla.exceptions import MergeError
+
+    source = tmp_path / "src"
+    (source / "metadata.csv").mkdir(parents=True)  # opening it raises IsADirectoryError
+    with pytest.raises(MergeError, match="Dataset merge failed"):
+        merge_datasets([str(source)], str(tmp_path / "out"))
