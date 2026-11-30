@@ -51,9 +51,15 @@ _SPLIT_ALIAS = {
 }
 
 
-def decode_example_audio(audio: str | dict[str, Any], sampling_rate: int | None) -> Any:
+def decode_example_audio(
+    audio: str | dict[str, Any], sampling_rate: int | None, max_seconds: float | None = None
+) -> Any:
     """A training example's audio as a mono float32 array at ``sampling_rate`` (``None``:
-    as stored).
+    as stored), or only its first ``max_seconds`` (``None``: all of it).
+
+    A window is read without decoding the rest of the file where the format allows
+    (WAV, FLAC, OGG, and anything ffmpeg can seek), so a long recording costs only
+    the seconds the model sees.
 
     ``audio`` is a file path (local datasets), or a ``datasets`` audio value left
     undecoded (``{"path", "bytes"}``): the file at ``path``, or the encoded ``bytes``
@@ -71,9 +77,18 @@ def decode_example_audio(audio: str | dict[str, Any], sampling_rate: int | None)
 
     import numpy as np
 
-    from bioamla.audio import load_audio
+    from bioamla.audio import load_audio, load_audio_data
     from bioamla.audio.processing import resample_audio
-    from bioamla.exceptions import AudioLoadError
+    from bioamla.exceptions import AudioLoadError, NotFoundError
+
+    def from_file(file: str) -> tuple[Any, int]:
+        if max_seconds is None:
+            return load_audio(file)
+        try:
+            data = load_audio_data(file, duration=max_seconds)
+        except NotFoundError as e:
+            raise AudioLoadError(str(e)) from e
+        return data.samples, data.sample_rate
 
     if isinstance(audio, str | Path):
         audio = {"path": str(audio)}
@@ -82,19 +97,21 @@ def decode_example_audio(audio: str | dict[str, Any], sampling_rate: int | None)
         import soundfile as sf
 
         try:
-            wave, sr = sf.read(io.BytesIO(data), dtype="float32", always_2d=True)
-            wave = wave.mean(axis=1)
+            with sf.SoundFile(io.BytesIO(data)) as f:
+                sr = f.samplerate
+                frames = -1 if max_seconds is None else round(max_seconds * sr)
+                wave = f.read(frames, dtype="float32", always_2d=True).mean(axis=1)
         except Exception:  # noqa: BLE001 - not a soundfile format: decode through a file
             suffix = Path(path).suffix if path else ""
             fd, tmp = tempfile.mkstemp(suffix=suffix)
             try:
                 with os.fdopen(fd, "wb") as f:
                     f.write(data)
-                wave, sr = load_audio(tmp)
+                wave, sr = from_file(tmp)
             finally:
                 os.unlink(tmp)
     elif path:
-        wave, sr = load_audio(path)
+        wave, sr = from_file(path)
     else:
         raise AudioLoadError("A training example has no audio (no path or bytes)")
     if sampling_rate is not None and sr != sampling_rate:
@@ -110,18 +127,47 @@ class BatchPreprocessor:
     processes (which pickle it when they are spawned, as on macOS and Windows).
     """
 
-    def __init__(self, feature_extractor: Any, augmentations: Any = None) -> None:
+    def __init__(
+        self, feature_extractor: Any, augmentations: Any = None, max_seconds: float | None = None
+    ) -> None:
         self.feature_extractor = feature_extractor
         self.augmentations = augmentations
+        self.max_seconds = max_seconds
 
     def __call__(self, batch: dict[str, Any]) -> dict[str, Any]:
         rate = self.feature_extractor.sampling_rate
-        wavs = [decode_example_audio(audio, rate) for audio in batch["input_values"]]
+        wavs = [
+            decode_example_audio(audio, rate, self.max_seconds) for audio in batch["input_values"]
+        ]
         if self.augmentations is not None:
             wavs = [self.augmentations(w, sample_rate=rate) for w in wavs]
         name = self.feature_extractor.model_input_names[0]
         inputs = self.feature_extractor(wavs, sampling_rate=rate, return_tensors="pt")
         return {name: inputs.get(name), "labels": list(batch["labels"])}
+
+
+# The AST feature extractor frames audio like Kaldi's fbank: 25 ms frames every 10 ms
+# with torchaudio, or 400-sample frames every 160 samples at its sampling rate without
+# it. Each frame depends only on its own samples, and the first ``max_length`` are kept.
+_FBANK_FRAME_SECONDS = 0.025
+_FBANK_HOP_SECONDS = 0.010
+_FALLBACK_FRAME_SAMPLES = 400
+_FALLBACK_HOP_SAMPLES = 160
+# Extra audio past the last frame, so a resampler's edge effects stay out of it.
+_WINDOW_MARGIN_SECONDS = 1.0
+
+
+def model_input_seconds(feature_extractor: Any) -> float:
+    """Seconds of audio, from the start, that decide an AST model's input.
+
+    The feature extractor truncates to its first ``max_length`` frames (1024, about
+    10.24 s), so decoding past this window changes nothing the model sees.
+    """
+    frames = feature_extractor.max_length
+    kaldi = (frames - 1) * _FBANK_HOP_SECONDS + _FBANK_FRAME_SECONDS
+    samples = (frames - 1) * _FALLBACK_HOP_SAMPLES + _FALLBACK_FRAME_SAMPLES
+    fallback = samples / feature_extractor.sampling_rate
+    return max(kaldi, fallback) + _WINDOW_MARGIN_SECONDS
 
 
 def _dataframe_to_ast_dataset(df, label_column):
@@ -868,17 +914,16 @@ def train_ast(
 
     _check_stop("mapping labels")
 
-    def convert_labels(example):
-        example["labels"] = label_to_id[example[category_label_column]]
-        return example
+    def with_label_ids(split: Dataset) -> Dataset:
+        # A new column next to the table instead of a map(), which would write every
+        # row again, audio bytes included, into the datasets cache.
+        ids = [label_to_id[value] for value in split[category_label_column]]
+        return split.remove_columns(category_label_column).add_column("labels", ids)
 
-    dataset = dataset.map(
-        convert_labels,
-        remove_columns=[category_label_column],
-        writer_batch_size=100,
-        # None = run in-process; num_proc=1 still spawns a one-worker Pool (fork).
-        num_proc=None,
-    )
+    if isinstance(dataset, DatasetDict):
+        dataset = DatasetDict({name: with_label_ids(part) for name, part in dataset.items()})
+    else:
+        dataset = with_label_ids(dataset)
 
     # Audio is decoded by bioamla (decode_example_audio), not by datasets: its audio
     # feature goes through torchcodec, which works only with some FFmpeg versions.
@@ -892,7 +937,9 @@ def train_ast(
     feature_extractor = ASTFeatureExtractor.from_pretrained(pretrained_model)
     model_input_name = feature_extractor.model_input_names[0]
 
-    preprocess_audio = BatchPreprocessor(feature_extractor)
+    # Only the start of each recording reaches the model, so only that much is decoded.
+    window = model_input_seconds(feature_extractor)
+    preprocess_audio = BatchPreprocessor(feature_extractor, max_seconds=window)
 
     label2id = {name: idx for idx, name in enumerate(class_names)}
 
@@ -937,13 +984,18 @@ def train_ast(
         audio_augmentations = None
         logger.info("Audio augmentations disabled")
 
-    preprocess_audio_with_transforms = BatchPreprocessor(feature_extractor, audio_augmentations)
+    # Speeding audio up (time stretch rate > 1) pulls later audio into the window.
+    stretch = augmentation.time_stretch_max if augment and augmentation.time_stretch else 1.0
+    preprocess_audio_with_transforms = BatchPreprocessor(
+        feature_extractor, audio_augmentations, max_seconds=window * max(1.0, stretch)
+    )
 
     dataset = dataset.rename_column("audio", "input_values")
 
     def is_valid_audio(example):
         try:
-            decode_example_audio(example["input_values"], None)  # readable? (no resampling)
+            # Is the part training reads decodable? (No resampling needed to tell.)
+            decode_example_audio(example["input_values"], None, window * max(1.0, stretch))
             return True
         except DependencyError:
             raise  # e.g. no ffmpeg for MP3: say so instead of dropping every file
