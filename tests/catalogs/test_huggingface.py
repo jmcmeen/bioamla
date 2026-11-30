@@ -484,6 +484,10 @@ class TestLoadHubDataset:
         "HSN/test_5s-00000-of-00001.parquet",
         "HSN/notes/extra.parquet",
         "NBP/train-00000-of-00001.parquet",
+        "INCT4/INCT4_20190101_000000.wav",
+        "INCT4/INCT4_20190101_001500.WAV",
+        "INCT17/night/rec.flac",
+        "docs/readme.txt",
     ]
 
     @pytest.fixture
@@ -557,6 +561,16 @@ class TestLoadHubDataset:
             CatalogError, match=r"no split 'validation'.*'test', 'test_5s', 'train'"
         ):
             hf.load_hub_dataset("user/ds", "HSN", split="validation")
+
+    def test_a_folder_of_audio_files_loads_with_data_dir(self, hub) -> None:
+        assert hf.load_hub_dataset("user/ds", "INCT4", split="train") == "DS"
+        assert hub[-1] == ("user/ds", None, {"data_dir": "INCT4", "split": "train"})
+        hf.load_hub_dataset("user/ds", "INCT17/")  # audio in a subfolder; trailing slash
+        assert hub[-1] == ("user/ds", None, {"data_dir": "INCT17", "split": None})
+
+    def test_a_folder_without_audio_or_parquet_keeps_the_datasets_error(self, hub) -> None:
+        with pytest.raises(ValueError, match="BuilderConfig 'docs' not found"):
+            hf.load_hub_dataset("user/ds", "docs", split="train")
 
     def test_neither_config_nor_folder_keeps_the_datasets_error(self, hub) -> None:
         with pytest.raises(ValueError, match="BuilderConfig 'XYZ' not found"):

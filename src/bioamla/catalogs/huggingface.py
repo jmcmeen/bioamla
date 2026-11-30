@@ -88,6 +88,18 @@ def _subset_folder_files(repo_id: str, folder: str, split: str | None) -> dict[s
     return {name: splits[name] for name in wanted}
 
 
+_AUDIO_SUFFIXES = (".wav", ".flac", ".mp3", ".ogg", ".opus", ".m4a", ".aiff", ".aif")
+
+
+def _subset_folder_has_audio(repo_id: str, folder: str) -> bool:
+    """Whether ``folder`` of the dataset repo ``repo_id`` holds audio files (at any depth)."""
+    prefix = folder.strip("/") + "/"
+    return any(
+        name.startswith(prefix) and name.lower().endswith(_AUDIO_SUFFIXES)
+        for name in _get_hf_api().list_repo_files(repo_id, repo_type="dataset")
+    )
+
+
 def load_hub_dataset(repo_id: str, config: str | None = None, *, split: str | None = None) -> Any:
     """``datasets.load_dataset`` for a Hub dataset, where ``config`` may also name a
     folder of the repository.
@@ -96,7 +108,10 @@ def load_hub_dataset(repo_id: str, config: str | None = None, *, split: str | No
     (``samuelstevens/BirdSet`` has ``HSN/train-*.parquet``, ``HSN/test-*.parquet``, ...).
     When the repo has no config named ``config``, the Parquet files in its folder of
     that name are loaded instead: only those of ``split`` when one is given, so the
-    other splits are not downloaded.
+    other splits are not downloaded. A folder of audio files instead (as
+    ``AnuraSet/AnuraSet_v2.0.0_raw`` keeps one per recording site) is loaded with
+    ``datasets``' audiofolder builder, downloading only that folder; its labels come
+    from its subfolders' names, if it has any.
 
     Args:
         repo_id: The dataset's Hub ID.
@@ -132,10 +147,15 @@ def load_hub_dataset(repo_id: str, config: str | None = None, *, split: str | No
         if config is None or "BuilderConfig" not in str(e):
             raise
         data_files = _subset_folder_files(repo_id, config, split)
-        if not data_files:
+        if data_files:
+            logger.info(f"{repo_id} has no config {config!r}; loading its folder {config}/")
+            return load_dataset(repo_id, data_files=data_files, split=split)
+        if not _subset_folder_has_audio(repo_id, config):
             raise
-        logger.info(f"{repo_id} has no config {config!r}; loading its folder {config}/")
-        return load_dataset(repo_id, data_files=data_files, split=split)
+        # A folder of audio files (one per site, say): datasets' audiofolder builder
+        # reads it, and data_dir keeps the download to that folder.
+        logger.info(f"{repo_id} has no config {config!r}; loading the audio in {config}/")
+        return load_dataset(repo_id, data_dir=config.strip("/"), split=split)
 
 
 def _get_folder_size(path: str, limit: int | None = None) -> int:
