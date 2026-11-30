@@ -18,6 +18,8 @@ All notable changes to this project are documented here. The format is based on
   accuracy. `pull-dataset` warns when every clip has the same label, and that a sliced split
   takes the first rows in the dataset's order (#417).
 
+## [0.5.14] - 2026-11-30
+
 ### Added
 
 - `audio visualize` and `batch audio visualize` take `--backend auto|librosa|torch` (as do the
@@ -1531,7 +1533,8 @@ release. The project is sole-authored, so the relicense applies to all current a
   (`batch models predict`, `batch cluster`).
 - Output commands now create parent directories before writing.
 
-[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.13...HEAD
+[Unreleased]: https://github.com/jmcmeen/bioamla/compare/v0.5.14...HEAD
+[0.5.14]: https://github.com/jmcmeen/bioamla/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/jmcmeen/bioamla/compare/v0.5.12...v0.5.13
 [0.5.12]: https://github.com/jmcmeen/bioamla/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/jmcmeen/bioamla/compare/v0.5.10...v0.5.11
